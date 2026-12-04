@@ -720,8 +720,8 @@ async function seedContactsFromEnv() {
     for (const c0 of list) {
       let v;
       try { v = contactInput(c0); } catch { skipped++; continue; }
-      if (v.phone && (await one('SELECT 1 FROM contacts WHERE phone=$1 AND deleted_at IS NULL', [v.phone]))) { skipped++; continue; }
-      if (!v.phone && (await one('SELECT 1 FROM contacts WHERE name=$1 AND notes=$2 AND deleted_at IS NULL', [v.name, v.notes]))) { skipped++; continue; }
+      // Family members often share one mobile, so match on name + phone, not phone alone.
+      if (await one('SELECT 1 FROM contacts WHERE lower(name)=lower($1) AND phone=$2 AND deleted_at IS NULL', [v.name, v.phone])) { skipped++; continue; }
       await q('INSERT INTO contacts (id,name,phone,email,designation,groups,notes) VALUES ($1,$2,$3,$4,$5,$6,$7)',
         [newId('c_'), v.name, v.phone, v.email, v.designation, v.groups, v.notes]);
       added++;
