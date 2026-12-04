@@ -712,6 +712,20 @@ app.get('*', async (c) => {
 await migrate();
 await ensureAdmin();
 const port = Number(process.env.PORT || 8080);
+// Warm up Chromium so the first letter is quick, and say clearly in the logs if PDFs can't be made.
+setTimeout(async () => {
+  try {
+    const t = Date.now();
+    const s = await getSettings();
+    const bytes = await renderLetterPdf(
+      { id: 'selftest', ref_no: '1', letter_date: today(), to_text: '', subject: 'चाचणी', body: 'चाचणी', include_signature: true, merge_attachments: false },
+      { letterhead: s.letterhead },
+    );
+    console.log(`PDF engine ready (${bytes.length} bytes in ${Date.now() - t} ms)`);
+  } catch (e) {
+    console.error('PDF engine FAILED:', e.message);
+  }
+}, 1000);
 const server = serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, () => console.log(`Listening on :${port}`));
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, async () => {
