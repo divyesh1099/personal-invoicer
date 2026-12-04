@@ -711,11 +711,22 @@ app.get('*', async (c) => {
 // One-time contact import: SEED_CONTACTS_GZ = base64(gzip(JSON array)). Skips phones already saved,
 // so redeploying with it still set does nothing new. Remove the variable after it has run.
 async function seedContactsFromEnv() {
+  // Either SEED_CONTACTS_GZ, or SEED_KEY to decrypt seed/contacts.enc (AES-256-GCM: iv12|tag16|data).
   const raw = process.env.SEED_CONTACTS_GZ;
-  if (!raw) return;
+  const key = process.env.SEED_KEY;
+  if (!raw && !key) return;
   try {
     const { gunzipSync } = await import('node:zlib');
-    const list = JSON.parse(gunzipSync(Buffer.from(raw, 'base64')).toString('utf8'));
+    let gz;
+    if (raw) gz = Buffer.from(raw, 'base64');
+    else {
+      const { createDecipheriv } = await import('node:crypto');
+      const enc = await readFile(new URL('../seed/contacts.enc', import.meta.url));
+      const d = createDecipheriv('aes-256-gcm', Buffer.from(key, 'base64url'), enc.subarray(0, 12));
+      d.setAuthTag(enc.subarray(12, 28));
+      gz = Buffer.concat([d.update(enc.subarray(28)), d.final()]);
+    }
+    const list = JSON.parse(gunzipSync(gz).toString('utf8'));
     let added = 0, skipped = 0;
     for (const c0 of list) {
       let v;
@@ -726,7 +737,7 @@ async function seedContactsFromEnv() {
         [newId('c_'), v.name, v.phone, v.email, v.designation, v.groups, v.notes]);
       added++;
     }
-    console.log(`Contact seed: ${added} added, ${skipped} skipped (already there or invalid). Remove SEED_CONTACTS_GZ now.`);
+    console.log(`Contact seed: ${added} added, ${skipped} skipped (already there or invalid). Remove SEED_KEY / SEED_CONTACTS_GZ now.`);
   } catch (e) {
     console.error('Contact seed failed:', e.message);
   }

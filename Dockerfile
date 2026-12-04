@@ -16,5 +16,6 @@ COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY server ./server
 COPY assets ./assets
+COPY seed ./seed
 EXPOSE 8080
 CMD ["node", "server/index.js"]
