@@ -708,9 +708,34 @@ app.get('*', async (c) => {
   return c.html(html, 200, { 'Cache-Control': 'no-cache' });
 });
 
+// One-time contact import: SEED_CONTACTS_GZ = base64(gzip(JSON array)). Skips phones already saved,
+// so redeploying with it still set does nothing new. Remove the variable after it has run.
+async function seedContactsFromEnv() {
+  const raw = process.env.SEED_CONTACTS_GZ;
+  if (!raw) return;
+  try {
+    const { gunzipSync } = await import('node:zlib');
+    const list = JSON.parse(gunzipSync(Buffer.from(raw, 'base64')).toString('utf8'));
+    let added = 0, skipped = 0;
+    for (const c0 of list) {
+      let v;
+      try { v = contactInput(c0); } catch { skipped++; continue; }
+      if (v.phone && (await one('SELECT 1 FROM contacts WHERE phone=$1 AND deleted_at IS NULL', [v.phone]))) { skipped++; continue; }
+      if (!v.phone && (await one('SELECT 1 FROM contacts WHERE name=$1 AND notes=$2 AND deleted_at IS NULL', [v.name, v.notes]))) { skipped++; continue; }
+      await q('INSERT INTO contacts (id,name,phone,email,designation,groups,notes) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        [newId('c_'), v.name, v.phone, v.email, v.designation, v.groups, v.notes]);
+      added++;
+    }
+    console.log(`Contact seed: ${added} added, ${skipped} skipped (already there or invalid). Remove SEED_CONTACTS_GZ now.`);
+  } catch (e) {
+    console.error('Contact seed failed:', e.message);
+  }
+}
+
 // ---------- start ----------
 await migrate();
 await ensureAdmin();
+await seedContactsFromEnv();
 const port = Number(process.env.PORT || 8080);
 // Warm up Chromium so the first letter is quick, and say clearly in the logs if PDFs can't be made.
 setTimeout(async () => {
