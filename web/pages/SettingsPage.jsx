@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useSession } from '../App.jsx';
 import PdfView from '../components/PdfView.jsx';
+import { PhotoPicker, useCardPreview } from './ThanksEditPage.jsx';
 
 const TEXT_FIELDS = [
   ['title', 'मुख्य शीर्षक (सर्वात वर)'],
@@ -190,6 +191,7 @@ export default function SettingsPage() {
         </div>
       )}
 
+      <ThanksSettingsCard isAdmin={isAdmin} />
       <PasswordCard />
       {isAdmin && <UsersCard />}
       {msg && <div className="toast">{msg}</div>}
@@ -292,6 +294,83 @@ function UsersCard() {
         {msg && <div className="note">{msg}</div>}
         <button className="btn">+ लॉगिन जोडा</button>
       </form>
+    </section>
+  );
+}
+
+const THANKS_FIELDS = [
+  ['heading', 'मोठे शीर्षक'],
+  ['cardLine', 'फोटोवरची ओळ'],
+  ['tagline', 'नावावरची छोटी ओळ'],
+  ['name', 'आपले नाव'],
+  ['title', 'पद'],
+  ['place', 'गाव / ठिकाण'],
+  ['phone', 'मोबाईल'],
+];
+
+function ThanksSettingsCard({ isAdmin }) {
+  const [d, setD] = useState(null);
+  const [f, setF] = useState(null);
+  const [msg, setMsg] = useState('');
+  const load = (r) => {
+    setD(r);
+    setF(r.settings);
+  };
+  useEffect(() => {
+    api('/thanks-settings').then(load);
+  }, []);
+  const preview = useCardPreview(() => ({ name: 'रमेश पाटील', work: 'सातबारा उतारा दुरुस्ती करून दिली', photo: f?.defaultPhoto, settings: f }), [JSON.stringify(f)]);
+  if (!f) return null;
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+
+  const save = async () => {
+    try {
+      load(await api('/thanks-settings', { method: 'PUT', body: f }));
+      setMsg('✅ जतन झाले');
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+  const upload = async (file) => {
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      await api('/settings/thank-photo', { method: 'POST', form });
+      load(await api('/thanks-settings'));
+    } catch (e) {
+      alert(e.message);
+    }
+  };
+  const removePhoto = async (id) => {
+    if (!confirm('हा फोटो काढायचा?')) return;
+    await api(`/settings/thank-photo/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    load(await api('/thanks-settings'));
+  };
+  const custom = d.photos.filter((p) => !p.builtin);
+
+  return (
+    <section className="card">
+      <h2>🙏 धन्यवाद कार्ड</h2>
+      <div className="card-preview small">{preview.url && <img src={preview.url} alt="" style={{ opacity: preview.busy ? 0.6 : 1 }} />}</div>
+      <b className="small">नेहमीचा फोटो</b>
+      <PhotoPicker photos={d.photos} value={f.defaultPhoto} onChange={(defaultPhoto) => setF({ ...f, defaultPhoto })} />
+      {isAdmin && (
+        <div className="actions">
+          <label className="btn small">+ नवीन फोटो<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => upload(e.target.files[0])} /></label>
+          {custom.map((p) => <button key={p.id} className="link danger" onClick={() => removePhoto(p.id)}>{p.label} काढा</button>)}
+        </div>
+      )}
+      <p className="small muted">पार्श्वभूमी काढलेला PNG फोटो दिल्यास तो वरच्या कार्डांसारखा वर्तुळासमोर दिसतो. साधा फोटो गोल चौकटीत दिसतो.</p>
+      {THANKS_FIELDS.map(([k, label]) => <label key={k}>{label}<input value={f[k] || ''} onChange={set(k)} /></label>)}
+      <label className="check"><input type="checkbox" checked={f.showLogo} onChange={set('showLogo')} /> कमळ चिन्ह दाखवा</label>
+      <label>
+        WhatsApp संदेश
+        <textarea rows={7} value={f.message} onChange={set('message')} />
+      </label>
+      <p className="small muted">{'{name}'} = नाव, {'{work}'} = काम, {'{link}'} = अभिप्रायाची लिंक, {'{sender}'} = आपले नाव</p>
+      {msg && <div className="note">{msg}</div>}
+      {isAdmin && <button className="btn primary" onClick={save}>धन्यवाद कार्ड जतन करा</button>}
     </section>
   );
 }

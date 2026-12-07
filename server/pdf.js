@@ -99,6 +99,26 @@ export async function composeLetterPdf({ letterheadPdf, contentPdf, appendFiles 
   return { bytes: Buffer.from(await out.save()), skipped };
 }
 
+/** Render HTML at a fixed pixel size to a JPEG (for thank-you cards). */
+export function htmlToImage(html, { width = 1080, height = 1080, quality = 86 } = {}) {
+  return serial(async () => {
+    const b = await browser();
+    const page = await b.newPage();
+    try {
+      await page.setRequestInterception(true);
+      page.on('request', (r) => (r.url().startsWith('data:') ? r.continue() : r.abort()));
+      await page.setViewport({ width, height, deviceScaleFactor: 1 });
+      await page.setContent(html, { waitUntil: 'load', timeout: 30000 });
+      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() => window.__fit && window.__fit());
+      const buf = await page.screenshot({ type: 'jpeg', quality, clip: { x: 0, y: 0, width, height } });
+      return Buffer.from(buf);
+    } finally {
+      await page.close().catch(() => {});
+    }
+  });
+}
+
 export async function closeBrowser() {
   const b = await browserPromise?.catch(() => null);
   await b?.close().catch(() => {});

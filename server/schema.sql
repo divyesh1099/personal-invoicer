@@ -118,3 +118,40 @@ CREATE TABLE IF NOT EXISTS files (
 );
 
 ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS pdf_key TEXT;
+
+-- Thank-you cards ("धन्यवाद") sent to people whose work was done, with feedback.
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS thanks JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE TABLE IF NOT EXISTS thanks (
+  id TEXT PRIMARY KEY,
+  contact_id TEXT REFERENCES contacts(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  work TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  photo TEXT NOT NULL DEFAULT '',
+  token TEXT NOT NULL UNIQUE,
+  card_key TEXT,
+  first_opened_at TIMESTAMPTZ,
+  last_opened_at TIMESTAMPTZ,
+  open_count INTEGER NOT NULL DEFAULT 0,
+  rating INTEGER,
+  feedback TEXT NOT NULL DEFAULT '',
+  feedback_at TIMESTAMPTZ,
+  author_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_thanks_created ON thanks(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_thanks_contact ON thanks(contact_id);
+
+CREATE TABLE IF NOT EXISTS thank_events (
+  id TEXT PRIMARY KEY,
+  thank_id TEXT NOT NULL REFERENCES thanks(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL,
+  actor_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_thank_events ON thank_events(thank_id, created_at DESC);

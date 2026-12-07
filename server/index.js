@@ -15,6 +15,7 @@ import {
 import { mergeLetterhead, DEFAULT_LETTERHEAD, DEFAULT_MESSAGE, DEFAULT_EMAIL_SUBJECT } from './letterhead.js';
 import { emailEnabled, sendEmail } from './email.js';
 import { closeBrowser } from './pdf.js';
+import { registerThanks } from './thanks.js';
 
 const MAX_FILE = 25 * 1024 * 1024;
 const app = new Hono();
@@ -696,6 +697,7 @@ api.post('/settings/preview', async (c) => {
   return c.body(bytes, 200, { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' });
 });
 
+registerThanks({ app, api, bad, str, contactInput, origin, requireAdmin });
 app.route('/api', api);
 app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404));
 

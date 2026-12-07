@@ -10,6 +10,9 @@ import ContactPage from './pages/ContactPage.jsx';
 import HistoryPage from './pages/HistoryPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import PublicPage from './pages/PublicPage.jsx';
+import ThanksPage from './pages/ThanksPage.jsx';
+import ThanksEditPage from './pages/ThanksEditPage.jsx';
+import ThanksDetailPage from './pages/ThanksDetailPage.jsx';
 
 const Ctx = createContext(null);
 export const useSession = () => useContext(Ctx);
@@ -55,6 +58,10 @@ function SignedInApp() {
             <Route path="/letters/:id/edit" element={<LetterEditPage />} />
             <Route path="/contacts" element={<ContactsPage />} />
             <Route path="/contacts/:id" element={<ContactPage />} />
+            <Route path="/thanks" element={<ThanksPage />} />
+            <Route path="/thanks/new" element={<ThanksEditPage />} />
+            <Route path="/thanks/:id" element={<ThanksDetailPage />} />
+            <Route path="/thanks/:id/edit" element={<ThanksEditPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -63,6 +70,9 @@ function SignedInApp() {
         <nav className="tabs">
           <NavLink to="/" end>
             <span>📄</span>पत्रे
+          </NavLink>
+          <NavLink to="/thanks">
+            <span>🙏</span>धन्यवाद
           </NavLink>
           <NavLink to="/contacts">
             <span>👥</span>संपर्क

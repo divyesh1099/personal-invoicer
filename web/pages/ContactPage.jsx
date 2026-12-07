@@ -40,6 +40,7 @@ export default function ContactPage() {
           {c.groups && <p className="muted">गट: {c.groups}</p>}
           {c.notes && <p className="pre">{c.notes}</p>}
           <div className="actions">
+            <Link className="btn primary" to={`/thanks/new?contact=${c.id}`}>🙏 धन्यवाद पाठवा</Link>
             <button className="btn" onClick={() => setEditing(true)}>✏️ बदला</button>
             <button className="link danger" onClick={remove}>काढा</button>
           </div>
