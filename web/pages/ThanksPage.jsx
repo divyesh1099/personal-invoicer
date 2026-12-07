@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtTime } from '../api.js';
+import GreetTabs from '../components/GreetTabs.jsx';
 
 export const Stars = ({ n }) => (n ? <span className="stars-sm">{'★'.repeat(n)}<span>{'★'.repeat(5 - n)}</span></span> : null);
 
@@ -15,6 +16,7 @@ export default function ThanksPage() {
 
   return (
     <div className="page">
+      <GreetTabs />
       <header className="page-head">
         <h1>🙏 धन्यवाद</h1>
         <Link to="/thanks/new" className="btn primary">+ नवीन</Link>

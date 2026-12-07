@@ -28,6 +28,12 @@ export const DEFAULT_THANKS = {
   showLogo: true,
   defaultPhoto: 'builtin:namaste',
   photos: [], // uploaded: [{ key, cutout }]
+  bdayHeading: 'वाढदिवसाच्या हार्दिक शुभेच्छा!',
+  bdayLine: 'आपणास उदंड आयुष्य, उत्तम आरोग्य आणि यश लाभो, हीच सदिच्छा!',
+  bdayTagline: 'शुभेच्छुक',
+  bdayPhoto: 'builtin:scarf-front',
+  bdayMessage:
+    'प्रिय {name},\nवाढदिवसाच्या हार्दिक शुभेच्छा! 🎂🎉\nआपणास उदंड आयुष्य, उत्तम आरोग्य आणि भरभराट लाभो.\n\nआपले शुभेच्छा कार्ड: {link}\n\n- {sender}',
   message:
     'नमस्कार {name} 🙏\nआपले काम ({work}) पूर्ण झाले आहे. आपण दाखवलेल्या विश्वासाबद्दल मनःपूर्वक धन्यवाद!\n\nआमचे काम कसे वाटले? आपला अभिप्राय इथे कळवा:\n{link}\n\n- {sender}',
 };
@@ -64,7 +70,30 @@ export function photoList(settings) {
   ];
 }
 
+const BDAY_CSS = `
+  .bg { background: linear-gradient(140deg, #c2185b 0%, #f0521f 32%, #ff9f1c 62%, #ffd23f 100%) !important; }
+  .stripe { background: rgba(255,255,255,.35) !important; }
+  .circle { background: #ffcf33 !important; box-shadow: 0 0 0 18px rgba(255,255,255,.35); }
+  .heading { font-size: 78px !important; line-height: 1.08 !important; color: #fff !important; text-shadow: 0 4px 0 #8e1442, 0 8px 18px rgba(0,0,0,.3) !important; }
+  .bname { background:#fff; color:#b3164f; border-radius:22px; padding:14px 22px; font-weight:800; font-size:54px; line-height:1.12;
+           box-shadow:0 6px 16px rgba(0,0,0,.18); }
+  .line { color:#fff !important; text-shadow: 0 2px 6px rgba(0,0,0,.25); }
+  .conf { position:absolute; border-radius:50%; opacity:.9; }
+  .balloon { position:absolute; width:78px; height:96px; border-radius:50% 50% 48% 48%; box-shadow: inset -10px -12px 0 rgba(0,0,0,.12); }
+  .balloon::after { content:''; position:absolute; left:50%; top:96px; width:2px; height:120px; background:rgba(255,255,255,.8); }
+  .balloon::before { content:''; position:absolute; left:calc(50% - 7px); top:92px; border:7px solid transparent; border-bottom-color:inherit; }
+`;
+const CONFETTI = Array.from({ length: 26 }, (_, i) => {
+  const x = (i * 397) % 1040, y = (i * 211) % 560, sz = 10 + ((i * 7) % 14);
+  const col = ['#fff', '#ffe066', '#7cf29a', '#7fd3ff', '#ff8fb1'][i % 5];
+  return `<i class="conf" style="left:${x}px;top:${y}px;width:${sz}px;height:${sz}px;background:${col}"></i>`;
+}).join('');
+const BALLOONS = `<div class="balloon" style="left:90px;top:610px;background:#ff4f81;border-bottom-color:#ff4f81"></div>
+  <div class="balloon" style="left:200px;top:640px;background:#3ec7ff;border-bottom-color:#3ec7ff;transform:scale(.8)"></div>
+  <div class="balloon" style="left:300px;top:600px;background:#7cf29a;border-bottom-color:#7cf29a;transform:scale(.9)"></div>`;
+
 export function cardHtml(t, s, photo, logo) {
+  if (t.kind === 'birthday') return birthdayHtml(t, s, photo, logo);
   const uri = photo ? `data:${photo.mime};base64,${Buffer.from(photo.data).toString('base64')}` : '';
   return `<!doctype html><html><head><meta charset="utf-8"><style>
   ${fontCss()}
@@ -126,9 +155,17 @@ export function cardHtml(t, s, photo, logo) {
   </body></html>`;
 }
 
+function birthdayHtml(t, s, photo, logo) {
+  const base = cardHtml({ ...t, kind: 'thanks-shell', work: '' }, { ...s, heading: s.bdayHeading, cardLine: s.bdayLine, tagline: s.bdayTagline }, photo, logo);
+  return base
+    .replace('</style>', `${BDAY_CSS}</style>`)
+    .replace('<div class="stripe"></div>', `<div class="stripe"></div>${CONFETTI}${BALLOONS}`)
+    .replace(/<div class="dear"[^]*?<\/div>/, `<div class="bname" data-fit="200">${esc(t.name)}</div>`);
+}
+
 export async function renderCard(t, settings) {
   const s = settings || (await getThanksSettings());
-  const photo = await photoData(t.photo || s.defaultPhoto, s);
+  const photo = await photoData(t.photo || (t.kind === 'birthday' ? s.bdayPhoto : s.defaultPhoto), s);
   return htmlToImage(cardHtml(t, s, photo, await defaultAsset('lotus.png')));
 }
 
@@ -147,9 +184,9 @@ function thankRow(t, linkFor, s) {
   const link = linkFor(t.token);
   return {
     id: t.id, contactId: t.contact_id, name: t.name, phone: t.phone, email: t.email, work: t.work, note: t.note,
-    photo: t.photo || s.defaultPhoto, link, createdAt: t.created_at, updatedAt: t.updated_at,
+    kind: t.kind || 'thanks', photo: t.photo || (t.kind === 'birthday' ? s.bdayPhoto : s.defaultPhoto), link, createdAt: t.created_at, updatedAt: t.updated_at,
     firstOpenedAt: t.first_opened_at, openCount: t.open_count, rating: t.rating, feedback: t.feedback, feedbackAt: t.feedback_at,
-    message: fillTemplate(s.message, { name: t.name, नाव: t.name, work: t.work || 'आपले काम', link, sender: s.name }).trim(),
+    message: fillTemplate(t.kind === 'birthday' ? s.bdayMessage : s.message, { name: t.name, नाव: t.name, work: t.work || 'आपले काम', link, sender: s.name }).trim(),
     sends: t.sends || [], lastSentAt: t.last_sent_at,
   };
 }
@@ -200,7 +237,9 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     const b = await c.req.json();
     const cur = await getThanksSettings();
     const next = {};
-    for (const k of ['heading', 'cardLine', 'tagline', 'name', 'title', 'place', 'phone', 'message']) if (k in b) next[k] = str(b[k], k === 'message' ? 2000 : 300);
+    for (const k of ['heading', 'cardLine', 'tagline', 'name', 'title', 'place', 'phone', 'message', 'bdayHeading', 'bdayLine', 'bdayTagline', 'bdayMessage'])
+      if (k in b) next[k] = str(b[k], /essage$/.test(k) ? 2000 : 300);
+    if (b.bdayPhoto && photoList(cur).some((p) => p.id === b.bdayPhoto)) next.bdayPhoto = b.bdayPhoto;
     if ('showLogo' in b) next.showLogo = Boolean(b.showLogo);
     if (b.defaultPhoto && photoList(cur).some((p) => p.id === b.defaultPhoto)) next.defaultPhoto = b.defaultPhoto;
     await q(`UPDATE settings SET thanks = thanks || $1::jsonb WHERE id=1`, [JSON.stringify(next)]);
@@ -218,7 +257,7 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
   api.post('/thanks/preview', async (c) => {
     const b = await c.req.json().catch(() => ({}));
     const s = { ...(await getThanksSettings()), ...(b.settings || {}) };
-    const bytes = await renderCard({ name: str(b.name, 120) || 'नाव', work: str(b.work, 300), photo: b.photo }, s);
+    const bytes = await renderCard({ kind: b.kind === 'birthday' ? 'birthday' : 'thanks', name: str(b.name, 120) || 'नाव', work: str(b.work, 300), photo: b.photo }, s);
     return c.body(bytes, 200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
   });
 
@@ -226,15 +265,16 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
   api.get('/thanks', async (c) => {
     const s = await getThanksSettings();
     const search = `%${str(c.req.query('q'), 100).toLowerCase()}%`;
+    const kind = c.req.query('kind') === 'birthday' ? 'birthday' : 'thanks';
     const rows = await q(
       `SELECT t.*, (SELECT max(created_at) FROM thank_events e WHERE e.thank_id=t.id) AS last_sent_at,
          (SELECT json_agg(json_build_object('channel', e.channel, 'at', e.created_at) ORDER BY e.created_at DESC) FROM thank_events e WHERE e.thank_id=t.id) AS sends
-       FROM thanks t WHERE t.deleted_at IS NULL AND (lower(t.name) LIKE $1 OR t.phone LIKE $1 OR lower(t.work) LIKE $1 OR lower(t.feedback) LIKE $1)
+       FROM thanks t WHERE t.deleted_at IS NULL AND t.kind = $2 AND (lower(t.name) LIKE $1 OR t.phone LIKE $1 OR lower(t.work) LIKE $1 OR lower(t.feedback) LIKE $1)
        ORDER BY t.created_at DESC LIMIT 500`,
-      [search],
+      [search, kind],
     );
     const stats = await one(`SELECT count(*)::int AS total, count(rating)::int AS rated, round(avg(rating)::numeric, 1)::float AS avg
-      FROM thanks WHERE deleted_at IS NULL`);
+      FROM thanks WHERE deleted_at IS NULL AND kind='thanks'`);
     return c.json({ thanks: rows.map((t) => thankRow(t, linkFor(c), s)), stats });
   });
 
@@ -257,8 +297,9 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     const ct = await resolveContact(b);
     const id = newId('t_');
     await q(
-      `INSERT INTO thanks (id, contact_id, name, phone, email, work, note, photo, token, author_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [id, ct.id, ct.name, ct.phone, ct.email, str(b.work, 300), str(b.note, 2000), str(b.photo, 100), randomBytes(16).toString('base64url'), c.get('user').id],
+      `INSERT INTO thanks (id, contact_id, name, phone, email, work, note, photo, token, author_id, kind) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [id, ct.id, ct.name, ct.phone, ct.email, str(b.work, 300), str(b.note, 2000), str(b.photo, 100), randomBytes(16).toString('base64url'), c.get('user').id,
+        b.kind === 'birthday' ? 'birthday' : 'thanks'],
     );
     return c.json({ id });
   });
@@ -310,6 +351,54 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     return c.json({ ok: true });
   });
 
+  // ----- birthdays -----
+  const istToday = () => {
+    const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).split('-').map(Number);
+    return { y, m, d };
+  };
+  function daysUntil(day, month, t) {
+    const today = Date.UTC(t.y, t.m - 1, t.d);
+    let next = Date.UTC(t.y, month - 1, day);
+    // 29 Feb birthdays are greeted on 28 Feb in other years.
+    if (month === 2 && day === 29 && new Date(next).getUTCMonth() !== 1) next = Date.UTC(t.y, 1, 28);
+    if (next < today) next = Date.UTC(t.y + 1, month - 1, day);
+    return Math.round((next - today) / 86400000);
+  }
+
+  api.get('/birthdays', async (c) => {
+    const t = istToday();
+    const rows = await q(`SELECT ct.id, ct.name, ct.phone, ct.designation, ct.groups, ct.birth_day, ct.birth_month, ct.birth_year,
+        (SELECT json_build_object('id', g.id, 'sent', EXISTS (SELECT 1 FROM thank_events e WHERE e.thank_id=g.id))
+         FROM thanks g WHERE g.contact_id=ct.id AND g.kind='birthday' AND g.deleted_at IS NULL
+           AND extract(year FROM g.created_at AT TIME ZONE 'Asia/Kolkata') = $1 ORDER BY g.created_at DESC LIMIT 1) AS greeting
+      FROM contacts ct WHERE ct.deleted_at IS NULL AND ct.birth_month IS NOT NULL`, [t.y]);
+    const list = rows
+      .map((r) => ({
+        id: r.id, name: r.name, phone: r.phone, designation: r.designation, groups: r.groups,
+        day: r.birth_day, month: r.birth_month, year: r.birth_year,
+        // Age they turn on the coming (or today's) birthday.
+        age: r.birth_year ? (r.birth_month < t.m || (r.birth_month === t.m && r.birth_day < t.d) ? t.y + 1 : t.y) - r.birth_year : null,
+        daysUntil: daysUntil(r.birth_day, r.birth_month, t), greeting: r.greeting,
+      }))
+      .sort((a, b) => a.daysUntil - b.daysUntil || a.name.localeCompare(b.name));
+    const missing = (await one('SELECT count(*)::int AS n FROM contacts WHERE deleted_at IS NULL AND birth_month IS NULL')).n;
+    return c.json({ birthdays: list, missing, today: t });
+  });
+
+  // Today's (or any) birthday greeting for a contact: reuse this year's card if it exists.
+  api.post('/birthdays/:contactId/greet', async (c) => {
+    const ct = await one('SELECT * FROM contacts WHERE id=$1 AND deleted_at IS NULL', [c.req.param('contactId')]);
+    if (!ct) throw bad('Not found', 404);
+    const t = istToday();
+    const existing = await one(`SELECT id FROM thanks WHERE contact_id=$1 AND kind='birthday' AND deleted_at IS NULL
+      AND extract(year FROM created_at AT TIME ZONE 'Asia/Kolkata') = $2 ORDER BY created_at DESC LIMIT 1`, [ct.id, t.y]);
+    if (existing) return c.json({ id: existing.id });
+    const id = newId('t_');
+    await q(`INSERT INTO thanks (id, contact_id, name, phone, email, work, note, photo, token, author_id, kind) VALUES ($1,$2,$3,$4,$5,'','','',$6,$7,'birthday')`,
+      [id, ct.id, ct.name, ct.phone, ct.email, randomBytes(16).toString('base64url'), c.get('user').id]);
+    return c.json({ id });
+  });
+
   // ----- public page (server-rendered so WhatsApp shows the card as the link preview) -----
   async function byToken(token) {
     return one('SELECT * FROM thanks WHERE token=$1 AND deleted_at IS NULL', [String(token).slice(0, 60)]);
@@ -331,6 +420,22 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     const base = origin(c);
     const img = `${base}/t/${t.token}/card.jpg?v=${t.card_key || t.updated_at?.getTime?.() || ''}`;
     const done = c.req.query('done');
+    if (t.kind === 'birthday') {
+      const bbody = `
+        <img class="card" src="${img}" alt="शुभेच्छा">
+        <a class="btn" href="${img}" download="vadhdivas-shubhechha.jpg">⬇️ फोटो डाउनलोड करा</a>
+        <section class="box">
+          ${done ? `<h2>🙏 आपला संदेश ${esc(s.name)} यांना मिळाला.</h2>` : `<h2>🎂 वाढदिवसाच्या हार्दिक शुभेच्छा!</h2><p>${esc(s.name)} यांना उत्तर पाठवायचे असल्यास इथे लिहा.</p>`}
+          <form method="post" action="/t/${t.token}/feedback">
+            <textarea name="comment" rows="3" maxlength="1000" required placeholder="आपला संदेश…">${esc(t.feedback)}</textarea>
+            <button type="submit">संदेश पाठवा</button>
+          </form>
+        </section>`;
+      return c.html(page(`${s.bdayHeading} ${t.name}`, bbody, s, {
+        'og:title': `${t.name} — ${s.bdayHeading}`, 'og:description': `${s.bdayTagline}: ${s.name}`,
+        'og:image': img, 'og:image:width': '1080', 'og:image:height': '1080', 'og:image:type': 'image/jpeg', 'og:type': 'website',
+      }));
+    }
     // Reversed in the page with row-reverse so CSS can light up every star up to the chosen one.
     const stars = [5, 4, 3, 2, 1]
       .map((n) => `<label class="star"><input type="radio" name="rating" value="${n}" ${t.rating === n ? 'checked' : ''} required><span>${'★'}</span><em>${['', 'खूप वाईट', 'ठीक नाही', 'ठीक', 'चांगले', 'खूप छान'][n]}</em></label>`)
@@ -358,9 +463,10 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     const t = await byToken(c.req.param('token'));
     if (!t) return c.text('Not found', 404);
     const form = await c.req.parseBody();
-    const rating = Math.min(5, Math.max(1, Number(form.rating) || 0));
-    if (rating) {
-      await q('UPDATE thanks SET rating=$2, feedback=$3, feedback_at=now() WHERE id=$1', [t.id, rating, String(form.comment || '').trim().slice(0, 1000)]);
+    const rating = Number(form.rating) ? Math.min(5, Math.max(1, Number(form.rating))) : 0;
+    const comment = String(form.comment || '').trim().slice(0, 1000);
+    if (rating || (t.kind === 'birthday' && comment)) {
+      await q('UPDATE thanks SET rating=$2, feedback=$3, feedback_at=now() WHERE id=$1', [t.id, t.kind === 'birthday' ? null : rating, comment]);
     }
     return c.redirect(`/t/${t.token}?done=1`, 303);
   });

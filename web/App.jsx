@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
+import BirthdaysPage from './pages/BirthdaysPage.jsx';
 import { api } from './api.js';
 import LoginPage from './pages/LoginPage.jsx';
 import LettersPage from './pages/LettersPage.jsx';
@@ -62,6 +63,7 @@ function SignedInApp() {
             <Route path="/thanks/new" element={<ThanksEditPage />} />
             <Route path="/thanks/:id" element={<ThanksDetailPage />} />
             <Route path="/thanks/:id/edit" element={<ThanksEditPage />} />
+            <Route path="/birthdays" element={<BirthdaysPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -71,8 +73,8 @@ function SignedInApp() {
           <NavLink to="/" end>
             <span>📄</span>पत्रे
           </NavLink>
-          <NavLink to="/thanks">
-            <span>🙏</span>धन्यवाद
+          <NavLink to="/thanks" className={() => (/^\/(thanks|birthdays)/.test(window.location.pathname) ? 'active' : '')}>
+            <span>🎉</span>शुभेच्छा
           </NavLink>
           <NavLink to="/contacts">
             <span>👥</span>संपर्क

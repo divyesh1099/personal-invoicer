@@ -155,3 +155,10 @@ CREATE TABLE IF NOT EXISTS thank_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_thank_events ON thank_events(thank_id, created_at DESC);
+
+-- Birthdays (day + month; year optional) and birthday greeting cards (thanks.kind = 'birthday').
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS birth_day INTEGER;
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS birth_month INTEGER;
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS birth_year INTEGER;
+CREATE INDEX IF NOT EXISTS idx_contacts_birthday ON contacts(birth_month, birth_day);
+ALTER TABLE thanks ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'thanks';

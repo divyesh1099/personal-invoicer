@@ -174,3 +174,13 @@ label.check input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; acce
 .picked { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; font-size: 1.05rem; }
 .send-big { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 10px 0; }
 .send-big > .btn { width: 100%; }
+
+.seg.links { margin-top: 0; }
+.seg.links a { flex: 1; text-align: center; padding: 9px; border-radius: 9px; color: var(--muted); font-weight: 600; text-decoration: none; }
+.seg.links a.active { background: #fff; color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.bday-input { display: grid; grid-template-columns: 0.8fr 1.4fr 1.2fr; gap: 6px; margin: 4px 0 10px; }
+.bday-input select, .bday-input input { margin: 0; padding: 10px 8px; }
+.row-title.plain { color: inherit; text-decoration: none; display: block; }
+li.row { list-style: none; align-items: center; }
+.banner { display: block; background: linear-gradient(90deg, #fde3ef, #fff1d6); border: 1px solid #f5c2d6; color: #8e1442; border-radius: 12px;
+  padding: 10px 12px; margin: 0 0 10px; text-decoration: none; font-size: .95rem; }

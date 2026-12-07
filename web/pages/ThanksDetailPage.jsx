@@ -32,6 +32,7 @@ export default function ThanksDetailPage() {
 
   if (!t) return <div className="page muted">लोड होत आहे…</div>;
   const cardUrl = `/api/thanks/${id}/card.jpg?v=${encodeURIComponent(t.updatedAt)}`;
+  const bday = t.kind === 'birthday';
 
   const shareWithPhoto = async () => {
     try {
@@ -70,11 +71,11 @@ export default function ThanksDetailPage() {
   return (
     <div className="page">
       <header className="page-head">
-        <Link to="/thanks" className="back">‹ धन्यवाद</Link>
+        <Link to={bday ? '/birthdays' : '/thanks'} className="back">‹ {bday ? 'वाढदिवस' : 'धन्यवाद'}</Link>
         <Link to={`/thanks/${id}/edit`} className="btn small">✏️ बदला</Link>
       </header>
       <h1>{t.name}</h1>
-      <p className="muted">{t.phone || 'मोबाईल नाही'} · {t.work}</p>
+      <p className="muted">{t.phone || 'मोबाईल नाही'}{bday ? ' · 🎂 वाढदिवस शुभेच्छा' : ` · ${t.work}`}</p>
 
       <div className="card-preview"><img src={cardUrl} alt="धन्यवाद कार्ड" /></div>
 
@@ -97,8 +98,11 @@ export default function ThanksDetailPage() {
       </div>
 
       <section className="card">
-        <b>अभिप्राय</b>
-        {t.rating ? (
+        <b>{bday ? 'त्यांचे उत्तर' : 'अभिप्राय'}</b>
+        {bday ? (
+          t.feedback ? <p className="quote">“{t.feedback}” <span className="muted small">{fmtTime(t.feedbackAt)}</span></p>
+            : <p className="muted">{t.firstOpenedAt ? `👁 ${fmtTime(t.firstOpenedAt)} ला कार्ड पाहिले.` : 'अजून उत्तर नाही.'}</p>
+        ) : t.rating ? (
           <>
             <p><Stars n={t.rating} /> <span className="muted small">{fmtTime(t.feedbackAt)}</span></p>
             {t.feedback && <p className="quote">“{t.feedback}”</p>}

@@ -319,7 +319,11 @@ function ThanksSettingsCard({ isAdmin }) {
   useEffect(() => {
     api('/thanks-settings').then(load);
   }, []);
-  const preview = useCardPreview(() => ({ name: 'रमेश पाटील', work: 'सातबारा उतारा दुरुस्ती करून दिली', photo: f?.defaultPhoto, settings: f }), [JSON.stringify(f)]);
+  const [kind, setKind] = useState('thanks');
+  const preview = useCardPreview(
+    () => ({ kind, name: 'रमेश पाटील', work: 'सातबारा उतारा दुरुस्ती करून दिली', photo: kind === 'birthday' ? f?.bdayPhoto : f?.defaultPhoto, settings: f }),
+    [JSON.stringify(f), kind],
+  );
   if (!f) return null;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
 
@@ -351,10 +355,16 @@ function ThanksSettingsCard({ isAdmin }) {
 
   return (
     <section className="card">
-      <h2>🙏 धन्यवाद कार्ड</h2>
+      <h2>🎉 शुभेच्छा कार्डे</h2>
+      <div className="seg">
+        <button className={kind === 'thanks' ? 'on' : ''} onClick={() => setKind('thanks')}>🙏 धन्यवाद</button>
+        <button className={kind === 'birthday' ? 'on' : ''} onClick={() => setKind('birthday')}>🎂 वाढदिवस</button>
+      </div>
       <div className="card-preview small">{preview.url && <img src={preview.url} alt="" style={{ opacity: preview.busy ? 0.6 : 1 }} />}</div>
-      <b className="small">नेहमीचा फोटो</b>
-      <PhotoPicker photos={d.photos} value={f.defaultPhoto} onChange={(defaultPhoto) => setF({ ...f, defaultPhoto })} />
+      <b className="small">{kind === 'birthday' ? 'वाढदिवस कार्डाचा फोटो' : 'धन्यवाद कार्डाचा फोटो'}</b>
+      {kind === 'birthday'
+        ? <PhotoPicker photos={d.photos} value={f.bdayPhoto} onChange={(bdayPhoto) => setF({ ...f, bdayPhoto })} />
+        : <PhotoPicker photos={d.photos} value={f.defaultPhoto} onChange={(defaultPhoto) => setF({ ...f, defaultPhoto })} />}
       {isAdmin && (
         <div className="actions">
           <label className="btn small">+ नवीन फोटो<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => upload(e.target.files[0])} /></label>
@@ -362,6 +372,16 @@ function ThanksSettingsCard({ isAdmin }) {
         </div>
       )}
       <p className="small muted">पार्श्वभूमी काढलेला PNG फोटो दिल्यास तो वरच्या कार्डांसारखा वर्तुळासमोर दिसतो. साधा फोटो गोल चौकटीत दिसतो.</p>
+      {kind === 'birthday' ? (
+        <>
+          <label>मोठे शीर्षक<input value={f.bdayHeading || ''} onChange={set('bdayHeading')} /></label>
+          <label>शुभेच्छा ओळ<input value={f.bdayLine || ''} onChange={set('bdayLine')} /></label>
+          <label>नावावरची छोटी ओळ<input value={f.bdayTagline || ''} onChange={set('bdayTagline')} /></label>
+          <label>WhatsApp संदेश<textarea rows={6} value={f.bdayMessage} onChange={set('bdayMessage')} /></label>
+          <p className="small muted">नाव, पद, मोबाईल "धन्यवाद" भागातूनच घेतले जातात.</p>
+        </>
+      ) : (
+        <>
       {THANKS_FIELDS.map(([k, label]) => <label key={k}>{label}<input value={f[k] || ''} onChange={set(k)} /></label>)}
       <label className="check"><input type="checkbox" checked={f.showLogo} onChange={set('showLogo')} /> कमळ चिन्ह दाखवा</label>
       <label>
@@ -369,8 +389,10 @@ function ThanksSettingsCard({ isAdmin }) {
         <textarea rows={7} value={f.message} onChange={set('message')} />
       </label>
       <p className="small muted">{'{name}'} = नाव, {'{work}'} = काम, {'{link}'} = अभिप्रायाची लिंक, {'{sender}'} = आपले नाव</p>
+        </>
+      )}
       {msg && <div className="note">{msg}</div>}
-      {isAdmin && <button className="btn primary" onClick={save}>धन्यवाद कार्ड जतन करा</button>}
+      {isAdmin && <button className="btn primary" onClick={save}>शुभेच्छा कार्डे जतन करा</button>}
     </section>
   );
 }

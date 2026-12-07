@@ -185,7 +185,28 @@ function contactRow(r) {
     id: r.id, name: r.name, phone: r.phone, email: r.email, designation: r.designation,
     groups: r.groups, notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at,
     letterCount: r.letter_count ?? undefined, lastSentAt: r.last_sent_at ?? undefined,
+    birthday: r.birth_month ? { day: r.birth_day, month: r.birth_month, year: r.birth_year || null } : null,
   };
+}
+
+/** Accepts "15/08", "15-08-1985", "1985-08-15", Marathi digits, or {birthDay, birthMonth, birthYear}. */
+function parseBirthday(b) {
+  let d = Number(b.birthDay) || null, m = Number(b.birthMonth) || null, y = Number(b.birthYear) || null;
+  const raw = String(b.birthday ?? '').trim().replace(/[०-९]/g, (x) => '०१२३४५६७८९'.indexOf(x));
+  if (raw) {
+    let parts;
+    if ((parts = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) [y, m, d] = [+parts[1], +parts[2], +parts[3]];
+    else if ((parts = raw.match(/^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2,4}))?$/))) {
+      [d, m] = [+parts[1], +parts[2]];
+      y = parts[3] ? +parts[3] : null;
+      if (y && y < 100) y += y > (new Date().getFullYear() % 100) ? 1900 : 2000;
+    }
+  }
+  if (!d || !m) return { birth_day: null, birth_month: null, birth_year: null };
+  const ok = m >= 1 && m <= 12 && d >= 1 && d <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+  if (!ok) throw bad(`वाढदिवसाची तारीख चुकीची आहे: ${d}/${m}`);
+  const thisYear = new Date().getFullYear();
+  return { birth_day: d, birth_month: m, birth_year: y && y > 1900 && y <= thisYear ? y : null };
 }
 function contactInput(b) {
   const name = str(b.name, 120);
@@ -196,6 +217,7 @@ function contactInput(b) {
     name, email, phone: cleanPhone(b.phone), designation: str(b.designation, 200),
     groups: str(b.groups, 300).split(',').map((g) => g.trim()).filter(Boolean).join(', '),
     notes: str(b.notes, 2000),
+    ...parseBirthday(b),
   };
 }
 
@@ -224,24 +246,32 @@ api.post('/contacts', async (c) => {
     if (dup) return c.json({ contact: contactRow(dup), existed: true });
   }
   const r = await one(
-    `INSERT INTO contacts (id,name,phone,email,designation,groups,notes) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [newId('c_'), v.name, v.phone, v.email, v.designation, v.groups, v.notes],
+    `INSERT INTO contacts (id,name,phone,email,designation,groups,notes,birth_day,birth_month,birth_year) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [newId('c_'), v.name, v.phone, v.email, v.designation, v.groups, v.notes, v.birth_day, v.birth_month, v.birth_year],
   );
   return c.json({ contact: contactRow(r) });
 });
 
 api.post('/contacts/import', async (c) => {
   const { contacts = [] } = await c.req.json();
-  let added = 0, skipped = 0;
+  let added = 0, skipped = 0, updated = 0;
   for (const raw of contacts.slice(0, 5000)) {
     let v;
     try { v = contactInput(raw); } catch { skipped++; continue; }
-    if (v.phone && (await one('SELECT 1 FROM contacts WHERE phone=$1 AND deleted_at IS NULL', [v.phone]))) { skipped++; continue; }
-    await q(`INSERT INTO contacts (id,name,phone,email,designation,groups,notes) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [newId('c_'), v.name, v.phone, v.email, v.designation, v.groups, v.notes]);
+    const existing = v.phone && (await one('SELECT id, birth_month FROM contacts WHERE phone=$1 AND deleted_at IS NULL ORDER BY (lower(name)=lower($2)) DESC LIMIT 1', [v.phone, v.name]));
+    if (existing) {
+      // A birthday list for people already saved fills in their birthdays.
+      if (v.birth_month && !existing.birth_month) {
+        await q('UPDATE contacts SET birth_day=$2, birth_month=$3, birth_year=$4, updated_at=now() WHERE id=$1', [existing.id, v.birth_day, v.birth_month, v.birth_year]);
+        updated++;
+      } else skipped++;
+      continue;
+    }
+    await q(`INSERT INTO contacts (id,name,phone,email,designation,groups,notes,birth_day,birth_month,birth_year) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [newId('c_'), v.name, v.phone, v.email, v.designation, v.groups, v.notes, v.birth_day, v.birth_month, v.birth_year]);
     added++;
   }
-  return c.json({ added, skipped });
+  return c.json({ added, skipped, updated });
 });
 
 api.get('/contacts/:id', async (c) => {
@@ -255,19 +285,30 @@ api.get('/contacts/:id', async (c) => {
      WHERE d.contact_id=$1 AND l.deleted_at IS NULL ORDER BY l.created_at DESC`,
     [r.id],
   );
-  return c.json({ contact: contactRow(r), letters });
+  const greetings = await q(
+    `SELECT id, kind, work, rating, created_at FROM thanks WHERE contact_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC`, [r.id]);
+  return c.json({ contact: contactRow(r), letters, greetings });
 });
 
 api.put('/contacts/:id', async (c) => {
   const v = contactInput(await c.req.json());
   const r = await one(
-    `UPDATE contacts SET name=$2, phone=$3, email=$4, designation=$5, groups=$6, notes=$7, updated_at=now()
+    `UPDATE contacts SET name=$2, phone=$3, email=$4, designation=$5, groups=$6, notes=$7,
+       birth_day=$8, birth_month=$9, birth_year=$10, updated_at=now()
      WHERE id=$1 RETURNING *`,
-    [c.req.param('id'), v.name, v.phone, v.email, v.designation, v.groups, v.notes],
+    [c.req.param('id'), v.name, v.phone, v.email, v.designation, v.groups, v.notes, v.birth_day, v.birth_month, v.birth_year],
   );
   if (!r) throw bad('Not found', 404);
   // Keep unsent-to copies in step with the contact card.
   await q(`UPDATE deliveries SET name=$2, phone=$3, email=$4 WHERE contact_id=$1`, [r.id, r.name, r.phone, r.email]);
+  return c.json({ contact: contactRow(r) });
+});
+
+api.put('/contacts/:id/birthday', async (c) => {
+  const v = parseBirthday(await c.req.json());
+  const r = await one('UPDATE contacts SET birth_day=$2, birth_month=$3, birth_year=$4, updated_at=now() WHERE id=$1 RETURNING *',
+    [c.req.param('id'), v.birth_day, v.birth_month, v.birth_year]);
+  if (!r) throw bad('Not found', 404);
   return c.json({ contact: contactRow(r) });
 });
 
@@ -582,8 +623,9 @@ api.get('/export/history.csv', async (c) => {
 
 api.get('/export/contacts.csv', async (c) => {
   const rows = await q('SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY lower(name)');
-  const data = csv([['Name', 'Phone', 'Email', 'Designation', 'Groups', 'Notes'],
-    ...rows.map((r) => [r.name, r.phone, r.email, r.designation, r.groups, r.notes])]);
+  const bday = (r) => (r.birth_month ? `${String(r.birth_day).padStart(2, '0')}/${String(r.birth_month).padStart(2, '0')}${r.birth_year ? '/' + r.birth_year : ''}` : '');
+  const data = csv([['Name', 'Phone', 'Email', 'Designation', 'Groups', 'Birthday', 'Notes'],
+    ...rows.map((r) => [r.name, r.phone, r.email, r.designation, r.groups, bday(r), r.notes])]);
   return c.body(data, 200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="contacts.csv"' });
 });
 

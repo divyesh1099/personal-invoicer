@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, fmtDate, fmtTime, CHANNEL } from '../api.js';
+import { api, fmtDate, fmtTime, CHANNEL, fmtBirthday } from '../api.js';
+import { greet } from './BirthdaysPage.jsx';
 import ContactForm from '../components/ContactForm.jsx';
 
 export default function ContactPage() {
@@ -37,14 +38,35 @@ export default function ContactPage() {
           <p>
             {c.phone && <a href={`tel:${c.phone}`}>📞 {c.phone}</a>} {c.email && <a href={`mailto:${c.email}`}>✉️ {c.email}</a>}
           </p>
+          {c.birthday && <p>🎂 {fmtBirthday(c.birthday)}</p>}
           {c.groups && <p className="muted">गट: {c.groups}</p>}
           {c.notes && <p className="pre">{c.notes}</p>}
           <div className="actions">
             <Link className="btn primary" to={`/thanks/new?contact=${c.id}`}>🙏 धन्यवाद पाठवा</Link>
+            {c.birthday && <button className="btn" onClick={() => greet(c.id, nav)}>🎂 शुभेच्छा</button>}
             <button className="btn" onClick={() => setEditing(true)}>✏️ बदला</button>
             <button className="link danger" onClick={remove}>काढा</button>
           </div>
         </div>
+      )}
+
+      {data.greetings?.length > 0 && (
+        <>
+          <h2>धन्यवाद / शुभेच्छा ({data.greetings.length})</h2>
+          <ul className="list">
+            {data.greetings.map((g) => (
+              <li key={g.id}>
+                <Link to={`/thanks/${g.id}`} className="row">
+                  <div className="row-main">
+                    <div className="row-title">{g.kind === 'birthday' ? '🎂 वाढदिवस शुभेच्छा' : `🙏 ${g.work}`}</div>
+                    <div className="row-sub">{fmtTime(g.created_at)}</div>
+                  </div>
+                  <div className="row-side">{g.rating ? <span className="stars-sm">{'★'.repeat(g.rating)}</span> : null}</div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <h2>पाठवलेली पत्रे ({data.letters.length})</h2>

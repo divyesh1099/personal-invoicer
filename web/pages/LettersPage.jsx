@@ -6,10 +6,12 @@ export default function LettersPage() {
   const [q, setQ] = useState('');
   const [letters, setLetters] = useState(null);
   const [stats, setStats] = useState(null);
+  const [bdays, setBdays] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     api('/stats').then(setStats).catch(() => {});
+    api('/birthdays').then((r) => setBdays(r.birthdays.filter((b) => b.daysUntil === 0))).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -29,6 +31,13 @@ export default function LettersPage() {
           + नवीन पत्र
         </Link>
       </header>
+
+      {bdays.length > 0 && (
+        <Link to="/birthdays" className="banner">
+          🎂 आज <b>{bdays.slice(0, 3).map((b) => b.name).join(', ')}{bdays.length > 3 ? ` आणि ${bdays.length - 3} जण` : ''}</b> यांचा वाढदिवस आहे
+          {bdays.every((b) => b.greeting?.sent) ? ' ✓' : ' → शुभेच्छा पाठवा'}
+        </Link>
+      )}
 
       {stats && (
         <div className="stats">

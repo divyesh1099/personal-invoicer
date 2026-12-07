@@ -100,6 +100,7 @@ export function parseContactsText(text) {
     map = {
       name: find(/name|नाव/), phone: find(/phone|mobile|मोबाईल|मो\./), email: find(/mail|ईमेल/),
       designation: find(/designation|पद|title/), groups: find(/group|गट/),
+      birthday: find(/birth|dob|वाढदिवस|जन्म/),
     };
     rows = rows.slice(1);
   }
@@ -108,6 +109,10 @@ export function parseContactsText(text) {
       name: map.name >= 0 ? r[map.name] : '', phone: map.phone >= 0 ? r[map.phone] : '',
       email: map.email >= 0 ? r[map.email] || '' : '', designation: map.designation >= 0 ? r[map.designation] || '' : '',
       groups: map.groups >= 0 ? r[map.groups] || '' : '',
+      birthday: map.birthday >= 0 ? r[map.birthday] || '' : '',
     }))
     .filter((c) => c.name);
 }
+
+export const MONTHS = ['जानेवारी', 'फेब्रुवारी', 'मार्च', 'एप्रिल', 'मे', 'जून', 'जुलै', 'ऑगस्ट', 'सप्टेंबर', 'ऑक्टोबर', 'नोव्हेंबर', 'डिसेंबर'];
+export const fmtBirthday = (b) => (b ? `${b.day} ${MONTHS[b.month - 1]}${b.year ? ' ' + b.year : ''}` : '');

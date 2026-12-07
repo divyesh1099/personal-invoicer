@@ -53,6 +53,7 @@ export default function ThanksEditPage() {
   const [search, setSearch] = useState('');
   const [newC, setNewC] = useState({ name: '', phone: '' });
   const [f, setF] = useState({ work: '', note: '', photo: '' });
+  const [kind, setKind] = useState('thanks');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -65,6 +66,7 @@ export default function ThanksEditPage() {
       api(`/thanks/${id}`).then((r) => {
         setContact({ id: r.thank.contactId, name: r.thank.name, phone: r.thank.phone });
         setF({ work: r.thank.work, note: r.thank.note, photo: r.thank.photo });
+        setKind(r.thank.kind);
       });
     } else {
       api('/contacts').then((r) => {
@@ -76,7 +78,7 @@ export default function ThanksEditPage() {
   }, [id]);
 
   const name = contact?.name || newC.name;
-  const preview = useCardPreview(() => ({ name, work: f.work, photo: f.photo }), [name, f.work, f.photo]);
+  const preview = useCardPreview(() => ({ name, work: f.work, photo: f.photo, kind }), [name, f.work, f.photo, kind]);
 
   const shown = search.trim()
     ? contacts.filter((c) => c.name.toLowerCase().includes(search.toLowerCase()) || c.phone.includes(search)).slice(0, 8)
@@ -85,7 +87,7 @@ export default function ThanksEditPage() {
   const save = async (e) => {
     e.preventDefault();
     if (!contact && !newC.name.trim()) return setError('व्यक्ती निवडा किंवा नवीन नाव लिहा.');
-    if (!f.work.trim()) return setError('कोणते काम केले ते लिहा.');
+    if (kind === 'thanks' && !f.work.trim()) return setError('कोणते काम केले ते लिहा.');
     setBusy(true);
     setError('');
     try {
@@ -107,7 +109,7 @@ export default function ThanksEditPage() {
     <form className="page" onSubmit={save}>
       <header className="page-head">
         <Link to={id ? `/thanks/${id}` : '/thanks'} className="back">‹ मागे</Link>
-        <h1>{id ? 'धन्यवाद बदला' : 'नवीन धन्यवाद'}</h1>
+        <h1>{kind === 'birthday' ? 'शुभेच्छा कार्ड बदला' : id ? 'धन्यवाद बदला' : 'नवीन धन्यवाद'}</h1>
       </header>
 
       <div className="card">
@@ -140,11 +142,11 @@ export default function ThanksEditPage() {
         )}
       </div>
 
-      <label>
+      {kind === 'thanks' && <label>
         कोणते काम केले?
         <input value={f.work} onChange={(e) => setF({ ...f, work: e.target.value })} maxLength={300}
           placeholder="उदा. सातबारा उतारा दुरुस्ती करून दिली" />
-      </label>
+      </label>}
 
       <div>
         <b className="small">फोटो निवडा</b>
