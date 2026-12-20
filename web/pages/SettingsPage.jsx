@@ -300,6 +300,7 @@ function UsersCard() {
 
 const THANKS_FIELDS = [
   ['heading', 'मोठे शीर्षक'],
+  ['salutation', 'नावापुढचा नेहमीचा शब्द (उदा. प्रिय; रिकामे = काही नाही)'],
   ['cardLine', 'फोटोवरची ओळ'],
   ['tagline', 'नावावरची छोटी ओळ'],
   ['name', 'आपले नाव'],

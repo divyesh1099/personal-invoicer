@@ -115,6 +115,7 @@ export default function ThanksEditPage() {
   const [newC, setNewC] = useState({ name: '', phone: '' });
   const [f, setF] = useState({ work: '', note: '', photo: '' });
   const [kind, setKind] = useState('thanks');
+  const [sal, setSal] = useState(null); // word before the name; null until loaded
   // Work photos: saved ones {key, url} and new ones {file, url, data}.
   const [work, setWork] = useState([]);
   const [removed, setRemoved] = useState([]);
@@ -127,6 +128,7 @@ export default function ThanksEditPage() {
     api('/thanks-settings').then((r) => {
       setPhotos(r.photos);
       setF((x) => ({ ...x, photo: x.photo || r.settings.defaultPhoto }));
+      if (!id) setSal((x) => (x === null ? r.settings.salutation ?? 'प्रिय' : x));
     });
     if (id) {
       api(`/thanks/${id}`).then((r) => {
@@ -134,6 +136,7 @@ export default function ThanksEditPage() {
         setContact({ id: t.contactId, name: t.name, phone: t.phone });
         setF({ work: t.work, note: t.note, photo: t.photo });
         setKind(t.kind);
+        setSal(t.salutationShown ?? '');
         setWork(t.workPhotos);
         setPersonUrl(t.personPhotoUrl);
       });
@@ -145,11 +148,11 @@ export default function ThanksEditPage() {
   const name = contact?.name || newC.name;
   const preview = useCardPreview(
     () => ({
-      kind, name, work: f.work, photo: f.photo,
+      kind, name, work: f.work, photo: f.photo, salutation: sal ?? undefined,
       workPhotos: work.map((w) => (w.key ? { key: w.key } : { data: w.data })),
       contactId: contact?.id,
     }),
-    [name, f.work, f.photo, kind, work.map((w) => w.key || w.url).join(), personVer],
+    [name, f.work, f.photo, kind, sal, work.map((w) => w.key || w.url).join(), personVer],
   );
 
   const addWork = async (files) => {
@@ -189,9 +192,9 @@ export default function ThanksEditPage() {
     setError('');
     try {
       let tid = id;
-      if (id) await api(`/thanks/${id}`, { method: 'PUT', body: f });
+      if (id) await api(`/thanks/${id}`, { method: 'PUT', body: { ...f, salutation: sal ?? '' } });
       else {
-        const body = { ...f, kind, ...(contact ? { contactId: contact.id } : { newContact: newC }) };
+        const body = { ...f, kind, salutation: sal ?? '', ...(contact ? { contactId: contact.id } : { newContact: newC }) };
         tid = (await api('/thanks', { method: 'POST', body })).id;
       }
       for (const key of removed) await api(`/thanks/${tid}/photos/${key}`, { method: 'DELETE' });
@@ -220,6 +223,19 @@ export default function ThanksEditPage() {
         <b>कोणाला?</b>
         <ContactChooser contact={contact} setContact={setContact} newC={newC} setNewC={setNewC} locked={!!id} />
       </div>
+
+      {!bday && sal !== null && (
+        <div className="card">
+          <b>नावापुढचा शब्द</b>
+          <ul className="chips">
+            {['प्रिय', 'आदरणीय', 'मा.', 'श्री.', 'सौ.', ''].map((w) => (
+              <li key={w || 'none'} className={`chip${sal === w ? ' on' : ''}`} onClick={() => setSal(w)}>{w || 'काहीही नाही'}</li>
+            ))}
+          </ul>
+          <input value={sal} onChange={(e) => setSal(e.target.value)} maxLength={40} placeholder="किंवा स्वतः लिहा (रिकामे ठेवल्यास फक्त नाव)" />
+          <p className="muted small">कार्डवर: <b>{sal.trim() ? sal.trim() + ' ' : ''}{name || 'नाव'},</b></p>
+        </div>
+      )}
 
       {!bday && (
         <>

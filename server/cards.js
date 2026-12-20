@@ -80,7 +80,7 @@ export function thanksPhotosHtml(t, s, photo, logo, workPhotos) {
   ${s.showLogo && logo ? `<div class="logo"><img src="${logo}"></div>` : ''}
   <div class="top">
     <div class="heading" data-fit="110">${esc(s.heading)}</div>
-    <div class="dear" data-fit="50">प्रिय ${esc(t.name)},</div>
+    <div class="dear" data-fit="50">${esc(`${(t.salutation ?? s.salutation ?? '').trim() ? (t.salutation ?? s.salutation).trim() + ' ' : ''}${t.name},`)}</div>
     ${t.work ? `<div class="work" data-fit="100"><small>आपले काम:</small>${esc(t.work)}</div>` : ''}
     ${s.cardLine ? `<div class="line" data-fit="72">${esc(s.cardLine)}</div>` : ''}
   </div>

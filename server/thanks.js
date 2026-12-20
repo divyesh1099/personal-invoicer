@@ -20,6 +20,7 @@ export const BUILTIN_PHOTOS = [
 
 export const DEFAULT_THANKS = {
   heading: 'धन्यवाद!',
+  salutation: 'प्रिय',
   cardLine: 'हे काम करण्यासाठी आपण मला जी संधी दिली, जो विश्वास दाखवला त्याबद्दल आपले मनःपूर्वक आभार.',
   tagline: 'आपला माणूस',
   name: 'केशव बाळू दवंगे',
@@ -93,6 +94,14 @@ const BALLOONS = `<div class="balloon" style="left:90px;top:610px;background:#ff
   <div class="balloon" style="left:200px;top:640px;background:#3ec7ff;border-bottom-color:#3ec7ff;transform:scale(.8)"></div>
   <div class="balloon" style="left:300px;top:600px;background:#7cf29a;border-bottom-color:#7cf29a;transform:scale(.9)"></div>`;
 
+// Bump when the card design or its default wording changes, so stored cards are re-drawn.
+const CARD_VER = 2;
+
+export function dearLine(t, s) {
+  const sal = (t.salutation ?? s.salutation ?? '').trim();
+  return `${sal ? sal + ' ' : ''}${t.name},`;
+}
+
 export function cardHtml(t, s, photo, logo) {
   if (t.kind === 'birthday') return birthdayHtml(t, s, photo, logo);
   const uri = photo ? `data:${photo.mime};base64,${Buffer.from(photo.data).toString('base64')}` : '';
@@ -134,7 +143,7 @@ export function cardHtml(t, s, photo, logo) {
   ${s.showLogo && logo ? `<div class="logo"><img src="${logo}"></div>` : ''}
   <div class="left">
     <div class="heading" data-fit="140">${esc(s.heading)}</div>
-    <div class="dear" data-fit="120">प्रिय ${esc(t.name)},</div>
+    <div class="dear" data-fit="120">${esc(dearLine(t, s))}</div>
     ${t.work ? `<div class="work" data-fit="250"><small>आपले काम</small>${esc(t.work)}</div>` : ''}
     ${s.cardLine ? `<div class="line" data-fit="160">${esc(s.cardLine)}</div>` : ''}
   </div>
@@ -192,11 +201,16 @@ async function storedImages(t) {
 }
 
 async function cardFor(t) {
-  const f = await getFile(t.card_key);
-  if (f) return f.data;
+  if (t.card_ver === CARD_VER) {
+    const f = await getFile(t.card_key);
+    if (f) return f.data;
+  }
   const bytes = await renderCard(t, null, await storedImages(t));
   const key = await putFile('image/jpeg', bytes);
-  await q('UPDATE thanks SET card_key=$1 WHERE id=$2', [key, t.id]);
+  await q('UPDATE thanks SET card_key=$1, card_ver=$3 WHERE id=$2', [key, t.id, CARD_VER]);
+  if (t.card_key) await deleteFiles([t.card_key]);
+  t.card_key = key;
+  t.card_ver = CARD_VER;
   return bytes;
 }
 
@@ -208,6 +222,7 @@ function thankRow(t, linkFor, s) {
     id: t.id, contactId: t.contact_id, name: t.name, phone: t.phone, email: t.email, work: t.work, note: t.note,
     personPhotoUrl: t.contact_photo_key ? `/api/contacts/${t.contact_id}/photo?v=${t.contact_photo_key}` : null,
     workPhotos: (t.work_photos || []).map((k) => ({ key: k, url: `/api/thanks/${t.id}/photos/${k}` })),
+    salutation: t.salutation, salutationShown: (t.salutation ?? s.salutation ?? '').trim(),
     kind: t.kind || 'thanks', photo: t.photo || (t.kind === 'birthday' ? s.bdayPhoto : s.defaultPhoto), link, createdAt: t.created_at, updatedAt: t.updated_at,
     firstOpenedAt: t.first_opened_at, openCount: t.open_count, rating: t.rating, feedback: t.feedback, feedbackAt: t.feedback_at,
     message: fillTemplate(t.kind === 'birthday' ? s.bdayMessage : s.message, { name: t.name, नाव: t.name, work: t.work || 'आपले काम', link, sender: s.name }).trim(),
@@ -261,7 +276,7 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     const b = await c.req.json();
     const cur = await getThanksSettings();
     const next = {};
-    for (const k of ['heading', 'cardLine', 'tagline', 'name', 'title', 'place', 'phone', 'message', 'bdayHeading', 'bdayLine', 'bdayTagline', 'bdayMessage'])
+    for (const k of ['heading', 'salutation', 'cardLine', 'tagline', 'name', 'title', 'place', 'phone', 'message', 'bdayHeading', 'bdayLine', 'bdayTagline', 'bdayMessage'])
       if (k in b) next[k] = str(b[k], /essage$/.test(k) ? 2000 : 300);
     if (b.bdayPhoto && photoList(cur).some((p) => p.id === b.bdayPhoto)) next.bdayPhoto = b.bdayPhoto;
     if ('showLogo' in b) next.showLogo = Boolean(b.showLogo);
@@ -296,7 +311,8 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
       const ct = await one('SELECT photo_key FROM contacts WHERE id=$1', [String(b.contactId)]);
       person = await toImg(ct?.photo_key ? { key: ct.photo_key } : null);
     }
-    const bytes = await renderCard({ kind: b.kind === 'birthday' ? 'birthday' : 'thanks', name: str(b.name, 120) || 'नाव', work: str(b.work, 300), photo: b.photo }, s, { workPhotos, person });
+    const bytes = await renderCard({ kind: b.kind === 'birthday' ? 'birthday' : 'thanks', name: str(b.name, 120) || 'नाव', work: str(b.work, 300), photo: b.photo,
+      salutation: typeof b.salutation === 'string' ? str(b.salutation, 40) : undefined }, s, { workPhotos, person });
     return c.body(bytes, 200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
   });
 
@@ -417,9 +433,9 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     const ct = await resolveContact(b);
     const id = newId('t_');
     await q(
-      `INSERT INTO thanks (id, contact_id, name, phone, email, work, note, photo, token, author_id, kind) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      `INSERT INTO thanks (id, contact_id, name, phone, email, work, note, photo, token, author_id, kind, salutation) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [id, ct.id, ct.name, ct.phone, ct.email, str(b.work, 300), str(b.note, 2000), str(b.photo, 100), randomBytes(16).toString('base64url'), c.get('user').id,
-        b.kind === 'birthday' ? 'birthday' : 'thanks'],
+        b.kind === 'birthday' ? 'birthday' : 'thanks', typeof b.salutation === 'string' ? str(b.salutation, 40) : null],
     );
     return c.json({ id });
   });
@@ -438,15 +454,15 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
   api.get('/thanks/:id', async (c) => {
     const s = await getThanksSettings();
     const t = await loadThank(c.req.param('id'));
-    if (!t.card_key) cardFor(t).catch(() => {});
+    if (!t.card_key || t.card_ver !== CARD_VER) cardFor(t).catch(() => {});
     return c.json({ thank: thankRow(t, linkFor(c), s) });
   });
 
   api.put('/thanks/:id', async (c) => {
     const t = await loadThank(c.req.param('id'));
     const b = await c.req.json();
-    await q(`UPDATE thanks SET work=$2, note=$3, photo=$4, card_key=NULL, updated_at=now() WHERE id=$1`,
-      [t.id, str(b.work, 300), str(b.note, 2000), str(b.photo, 100)]);
+    await q(`UPDATE thanks SET work=$2, note=$3, photo=$4, salutation=$5, card_key=NULL, updated_at=now() WHERE id=$1`,
+      [t.id, str(b.work, 300), str(b.note, 2000), str(b.photo, 100), typeof b.salutation === 'string' ? str(b.salutation, 40) : null]);
     await deleteFiles([t.card_key]);
     return c.json({ ok: true });
   });

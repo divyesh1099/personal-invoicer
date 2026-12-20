@@ -168,3 +168,8 @@ ALTER TABLE contacts ADD COLUMN IF NOT EXISTS photo_key TEXT;
 ALTER TABLE thanks ADD COLUMN IF NOT EXISTS work_photos JSONB NOT NULL DEFAULT '[]'::jsonb;
 -- Old default texts → new wording (only if never customised).
 UPDATE settings SET thanks = thanks - 'cardLine' WHERE thanks->>'cardLine' = 'आपण दाखवलेल्या विश्वासाबद्दल मनःपूर्वक आभार. सेवेसाठी सदैव तत्पर.';
+
+-- Per-card word before the name ("प्रिय", "आदरणीय", or nothing). NULL = the default from settings.
+ALTER TABLE thanks ADD COLUMN IF NOT EXISTS salutation TEXT;
+-- Cards are re-drawn when the design version changes.
+ALTER TABLE thanks ADD COLUMN IF NOT EXISTS card_ver INTEGER NOT NULL DEFAULT 0;
