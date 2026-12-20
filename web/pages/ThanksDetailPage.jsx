@@ -24,6 +24,19 @@ export default function ThanksDetailPage() {
     load();
   }, [id]);
 
+  // Fetch the card image early, so the share/save buttons work instantly on the first tap.
+  const ver = t?.updatedAt;
+  useEffect(() => {
+    if (!ver) return;
+    let alive = true;
+    setFile(null);
+    fetch(`/api/thanks/${id}/card.jpg?v=${encodeURIComponent(ver)}`, { credentials: 'same-origin' })
+      .then((r) => r.blob())
+      .then((blob) => alive && setFile(new File([blob], t.kind === 'birthday' ? 'shubhechha.jpg' : 'dhanyavad.jpg', { type: 'image/jpeg' })))
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [id, ver]);
+
   const flash = (m) => {
     setToast(m);
     setTimeout(() => setToast(''), 3000);
@@ -62,6 +75,30 @@ export default function ThanksDetailPage() {
     }
   };
 
+  const saveCard = (img) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(img);
+    a.download = img.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  // Chat with this exact number opens with the message; the card is saved to the phone first so it can be attached.
+  const directWithPhoto = () => {
+    if (!t.phone) return alert('मोबाईल नंबर नाही');
+    const url = whatsappUrl(t.phone, t.message);
+    if (file) {
+      saveCard(file);
+      flash('कार्ड फोनमध्ये सेव्ह झाले. चॅटमध्ये 📎 → Gallery → हे कार्ड निवडा.');
+      mark('whatsapp');
+      setTimeout(() => { window.location.href = url; }, 900);
+    } else {
+      mark('whatsapp');
+      window.location.href = url;
+    }
+  };
+
   const remove = async () => {
     if (!confirm('हे हटवायचे?')) return;
     await api(`/thanks/${id}`, { method: 'DELETE' });
@@ -83,21 +120,18 @@ export default function ThanksDetailPage() {
       <div className="card-preview"><img src={cardUrl} alt="धन्यवाद कार्ड" /></div>
 
       <div className="send-big">
-        <button className="btn wa big" onClick={shareWithPhoto} disabled={busy}>
-          {busy ? 'तयार होत आहे…' : '📷 फोटोसह WhatsApp'}
+        <button className="btn wa big" onClick={shareWithPhoto} disabled={busy || !file}>
+          {busy || !file ? 'कार्ड तयार होत आहे…' : '📷 फोटोसह WhatsApp'}
         </button>
-        <p className="muted small">फोटो आणि संदेश एकत्र जातो. WhatsApp उघडल्यावर <b>{t.name}</b> यांना निवडा.</p>
+        <p className="muted small">कार्डचा फोटो आणि संदेश एकत्र जातात. WhatsApp निवडा → <b>{t.name}</b> यांना शोधून निवडा → पाठवा.</p>
         <div className="send-row">
-          <a className="btn" href={whatsappUrl(t.phone, t.message)} target="_blank" rel="noreferrer"
-            onClick={(e) => { if (!t.phone) { e.preventDefault(); return alert('मोबाईल नंबर नाही'); } mark('whatsapp'); }}>
-            🟢 थेट नंबरवर
-          </a>
+          <button className="btn" onClick={directWithPhoto}>🟢 थेट नंबरवर</button>
           <a className="btn" href={smsUrl(t.phone, t.message)}
             onClick={(e) => { if (!t.phone) { e.preventDefault(); return alert('मोबाईल नंबर नाही'); } mark('sms'); }}>
             💬 SMS
           </a>
         </div>
-        <p className="muted small">"थेट नंबरवर" मध्ये चॅट आपोआप उघडते. फोटो लिंकच्या प्रिव्ह्यूमध्ये दिसतो.</p>
+        <p className="muted small">नंबर WhatsApp मध्ये सेव्ह नसेल तर "थेट नंबरवर" वापरा: संदेशासह चॅट उघडते आणि कार्ड फोनमध्ये सेव्ह होते. चॅटमध्ये 📎 → Gallery मधून ते कार्ड जोडा.</p>
       </div>
 
       <section className="card">

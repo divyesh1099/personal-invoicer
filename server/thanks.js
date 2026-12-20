@@ -437,7 +437,9 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
 
   api.get('/thanks/:id', async (c) => {
     const s = await getThanksSettings();
-    return c.json({ thank: thankRow(await loadThank(c.req.param('id')), linkFor(c), s) });
+    const t = await loadThank(c.req.param('id'));
+    if (!t.card_key) cardFor(t).catch(() => {});
+    return c.json({ thank: thankRow(t, linkFor(c), s) });
   });
 
   api.put('/thanks/:id', async (c) => {
@@ -555,7 +557,7 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
         </section>`;
       return c.html(page(`${s.bdayHeading} ${t.name}`, bbody, s, {
         'og:title': `${t.name} — ${s.bdayHeading}`, 'og:description': `${s.bdayTagline}: ${s.name}`,
-        'og:image': img, 'og:image:width': '1080', 'og:image:height': '1080', 'og:image:type': 'image/jpeg', 'og:type': 'website',
+        'og:image': img, 'og:image:secure_url': img, 'og:url': `${base}/t/${t.token}`, 'og:image:width': '1080', 'og:image:height': '1080', 'og:image:type': 'image/jpeg', 'og:type': 'website',
       }));
     }
     // Reversed in the page with row-reverse so CSS can light up every star up to the chosen one.
@@ -577,7 +579,7 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     return c.html(page(`${s.heading} ${t.name}`, body, s, {
       'og:title': `${s.heading} ${t.name} — ${s.name}`,
       'og:description': t.work ? `आपले काम: ${t.work}` : s.cardLine,
-      'og:image': img, 'og:image:width': '1080', 'og:image:height': '1080', 'og:image:type': 'image/jpeg', 'og:type': 'website',
+      'og:image': img, 'og:image:secure_url': img, 'og:url': `${base}/t/${t.token}`, 'og:image:width': '1080', 'og:image:height': '1080', 'og:image:type': 'image/jpeg', 'og:type': 'website',
     }));
   });
 
@@ -600,6 +602,7 @@ function page(title, body, s, og = {}) {
   <meta name="robots" content="noindex">
   <title>${esc(title)}</title>
   ${Object.entries(og).map(([k, v]) => `<meta property="${k}" content="${esc(v)}">`).join('\n  ')}
+  ${og['og:image'] ? `<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${esc(og['og:image'])}">` : ''}
   <link rel="icon" href="/icon-192.png">
   <style>
     body { margin:0; font-family: Mukta, 'Noto Sans Devanagari', system-ui, sans-serif; background:#fff8f3; color:#1d1b19; }
