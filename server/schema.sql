@@ -162,3 +162,9 @@ ALTER TABLE contacts ADD COLUMN IF NOT EXISTS birth_month INTEGER;
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS birth_year INTEGER;
 CREATE INDEX IF NOT EXISTS idx_contacts_birthday ON contacts(birth_month, birth_day);
 ALTER TABLE thanks ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'thanks';
+
+-- Photos: a contact's own photo (used on their birthday card) and photos of the work on thank-you cards.
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS photo_key TEXT;
+ALTER TABLE thanks ADD COLUMN IF NOT EXISTS work_photos JSONB NOT NULL DEFAULT '[]'::jsonb;
+-- Old default texts → new wording (only if never customised).
+UPDATE settings SET thanks = thanks - 'cardLine' WHERE thanks->>'cardLine' = 'आपण दाखवलेल्या विश्वासाबद्दल मनःपूर्वक आभार. सेवेसाठी सदैव तत्पर.';

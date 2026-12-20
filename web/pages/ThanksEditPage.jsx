@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
+import { shrinkImage, toDataUrl, canPickContacts, pickPhoneContacts } from '../images.js';
 
 export function PhotoPicker({ photos, value, onChange }) {
   return (
@@ -43,17 +44,82 @@ export function useCardPreview(body, deps) {
   return { url, busy };
 }
 
+/** Who gets it: saved contact, the phone's contact list, or a new name + number. */
+export function ContactChooser({ contact, setContact, newC, setNewC, locked, withPhoto, onPhonePhoto }) {
+  const [contacts, setContacts] = useState([]);
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    if (!locked) api('/contacts').then((r) => setContacts(r.contacts));
+  }, [locked]);
+  const shown = search.trim()
+    ? contacts.filter((c) => c.name.toLowerCase().includes(search.toLowerCase()) || c.phone.includes(search.replace(/\s/g, ''))).slice(0, 8)
+    : [];
+
+  const fromPhone = async () => {
+    try {
+      const [p] = await pickPhoneContacts({ withPhoto });
+      if (!p) return;
+      const digits = p.phone.replace(/\D/g, '').slice(-10);
+      const saved = digits && contacts.find((c) => c.phone.replace(/\D/g, '').endsWith(digits));
+      if (saved) setContact(saved);
+      else {
+        setContact(null);
+        setNewC({ name: p.name, phone: p.phone });
+      }
+      if (p.icon && onPhonePhoto) onPhonePhoto(p.icon);
+    } catch {
+      /* cancelled */
+    }
+  };
+
+  if (contact) {
+    return (
+      <div className="picked">
+        <span>{contact.name} <small className="muted">{contact.phone}</small></span>
+        {!locked && <button type="button" className="link" onClick={() => setContact(null)}>बदला</button>}
+      </div>
+    );
+  }
+  return (
+    <>
+      {canPickContacts() && (
+        <button type="button" className="btn wide" onClick={fromPhone}>📱 फोनमधील संपर्कातून निवडा</button>
+      )}
+      <input className="search" type="search" placeholder="जतन केलेल्या संपर्कात शोधा…" value={search} onChange={(e) => setSearch(e.target.value)} />
+      {shown.length > 0 && (
+        <ul className="pick-list">
+          {shown.map((c) => (
+            <li key={c.id}>
+              <label onClick={() => { setContact(c); setSearch(''); }}>
+                <span>{c.name}<small>{c.phone}</small></span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">किंवा नवीन व्यक्ती:</p>
+      <div className="grid2">
+        <input placeholder="नाव" value={newC.name} onChange={(e) => setNewC({ ...newC, name: e.target.value })} />
+        <input placeholder="मोबाईल" inputMode="tel" value={newC.phone} onChange={(e) => setNewC({ ...newC, phone: e.target.value })} />
+      </div>
+    </>
+  );
+}
+
 export default function ThanksEditPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const nav = useNavigate();
   const [photos, setPhotos] = useState([]);
-  const [contacts, setContacts] = useState([]);
   const [contact, setContact] = useState(null);
-  const [search, setSearch] = useState('');
   const [newC, setNewC] = useState({ name: '', phone: '' });
   const [f, setF] = useState({ work: '', note: '', photo: '' });
   const [kind, setKind] = useState('thanks');
+  // Work photos: saved ones {key, url} and new ones {file, url, data}.
+  const [work, setWork] = useState([]);
+  const [removed, setRemoved] = useState([]);
+  const [personUrl, setPersonUrl] = useState(null);
+  const [personVer, setPersonVer] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -64,25 +130,56 @@ export default function ThanksEditPage() {
     });
     if (id) {
       api(`/thanks/${id}`).then((r) => {
-        setContact({ id: r.thank.contactId, name: r.thank.name, phone: r.thank.phone });
-        setF({ work: r.thank.work, note: r.thank.note, photo: r.thank.photo });
-        setKind(r.thank.kind);
+        const t = r.thank;
+        setContact({ id: t.contactId, name: t.name, phone: t.phone });
+        setF({ work: t.work, note: t.note, photo: t.photo });
+        setKind(t.kind);
+        setWork(t.workPhotos);
+        setPersonUrl(t.personPhotoUrl);
       });
-    } else {
-      api('/contacts').then((r) => {
-        setContacts(r.contacts);
-        const pre = params.get('contact');
-        if (pre) setContact(r.contacts.find((c) => c.id === pre) || null);
-      });
+    } else if (params.get('contact')) {
+      api(`/contacts/${params.get('contact')}`).then((r) => setContact(r.contact)).catch(() => {});
     }
   }, [id]);
 
   const name = contact?.name || newC.name;
-  const preview = useCardPreview(() => ({ name, work: f.work, photo: f.photo, kind }), [name, f.work, f.photo, kind]);
+  const preview = useCardPreview(
+    () => ({
+      kind, name, work: f.work, photo: f.photo,
+      workPhotos: work.map((w) => (w.key ? { key: w.key } : { data: w.data })),
+      contactId: contact?.id,
+    }),
+    [name, f.work, f.photo, kind, work.map((w) => w.key || w.url).join(), personVer],
+  );
 
-  const shown = search.trim()
-    ? contacts.filter((c) => c.name.toLowerCase().includes(search.toLowerCase()) || c.phone.includes(search)).slice(0, 8)
-    : [];
+  const addWork = async (files) => {
+    const room = 3 - work.length;
+    const next = [];
+    for (const file of [...files].slice(0, room)) {
+      const small = await shrinkImage(file, 1400);
+      const data = await toDataUrl(await shrinkImage(file, 800, 0.8));
+      next.push({ file: small, url: URL.createObjectURL(small), data });
+    }
+    setWork([...work, ...next]);
+  };
+  const dropWork = (i) => {
+    const w = work[i];
+    if (w.key) setRemoved([...removed, w.key]);
+    setWork(work.filter((_, j) => j !== i));
+  };
+
+  const setPersonPhoto = async (file) => {
+    if (!file || !contact?.id) return;
+    const form = new FormData();
+    form.append('file', await shrinkImage(file, 1200));
+    try {
+      const r = await api(`/contacts/${contact.id}/photo`, { method: 'POST', form });
+      setPersonUrl(r.photoUrl);
+      setPersonVer((v) => v + 1);
+    } catch (e) {
+      alert(e.message);
+    }
+  };
 
   const save = async (e) => {
     e.preventDefault();
@@ -91,65 +188,83 @@ export default function ThanksEditPage() {
     setBusy(true);
     setError('');
     try {
-      if (id) {
-        await api(`/thanks/${id}`, { method: 'PUT', body: f });
-        nav(`/thanks/${id}`, { replace: true });
-      } else {
-        const body = { ...f, ...(contact ? { contactId: contact.id } : { newContact: newC }) };
-        const r = await api('/thanks', { method: 'POST', body });
-        nav(`/thanks/${r.id}`, { replace: true });
+      let tid = id;
+      if (id) await api(`/thanks/${id}`, { method: 'PUT', body: f });
+      else {
+        const body = { ...f, kind, ...(contact ? { contactId: contact.id } : { newContact: newC }) };
+        tid = (await api('/thanks', { method: 'POST', body })).id;
       }
+      for (const key of removed) await api(`/thanks/${tid}/photos/${key}`, { method: 'DELETE' });
+      const fresh = work.filter((w) => w.file);
+      if (fresh.length) {
+        const form = new FormData();
+        fresh.forEach((w) => form.append('files', w.file));
+        await api(`/thanks/${tid}/photos`, { method: 'POST', form });
+      }
+      nav(`/thanks/${tid}`, { replace: true });
     } catch (err) {
       setError(err.message);
       setBusy(false);
     }
   };
 
+  const bday = kind === 'birthday';
   return (
     <form className="page" onSubmit={save}>
       <header className="page-head">
         <Link to={id ? `/thanks/${id}` : '/thanks'} className="back">‹ मागे</Link>
-        <h1>{kind === 'birthday' ? 'शुभेच्छा कार्ड बदला' : id ? 'धन्यवाद बदला' : 'नवीन धन्यवाद'}</h1>
+        <h1>{bday ? 'शुभेच्छा कार्ड बदला' : id ? 'धन्यवाद बदला' : 'नवीन धन्यवाद'}</h1>
       </header>
 
       <div className="card">
         <b>कोणाला?</b>
-        {contact ? (
-          <div className="picked">
-            <span>{contact.name} <small className="muted">{contact.phone}</small></span>
-            {!id && <button type="button" className="link" onClick={() => setContact(null)}>बदला</button>}
-          </div>
-        ) : (
-          <>
-            <input className="search" type="search" placeholder="जतन केलेल्या संपर्कात शोधा…" value={search} onChange={(e) => setSearch(e.target.value)} />
-            {shown.length > 0 && (
-              <ul className="pick-list">
-                {shown.map((c) => (
-                  <li key={c.id}>
-                    <label onClick={() => { setContact(c); setSearch(''); }}>
-                      <span>{c.name}<small>{c.phone}</small></span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="muted small">किंवा नवीन व्यक्ती:</p>
-            <div className="grid2">
-              <input placeholder="नाव" value={newC.name} onChange={(e) => setNewC({ ...newC, name: e.target.value })} />
-              <input placeholder="मोबाईल" inputMode="tel" value={newC.phone} onChange={(e) => setNewC({ ...newC, phone: e.target.value })} />
-            </div>
-          </>
-        )}
+        <ContactChooser contact={contact} setContact={setContact} newC={newC} setNewC={setNewC} locked={!!id} />
       </div>
 
-      {kind === 'thanks' && <label>
-        कोणते काम केले?
-        <input value={f.work} onChange={(e) => setF({ ...f, work: e.target.value })} maxLength={300}
-          placeholder="उदा. सातबारा उतारा दुरुस्ती करून दिली" />
-      </label>}
+      {!bday && (
+        <>
+          <label>
+            कोणते काम केले?
+            <input value={f.work} onChange={(e) => setF({ ...f, work: e.target.value })} maxLength={300}
+              placeholder="उदा. गावातील रस्ता डांबरीकरण" />
+          </label>
+          <div className="card">
+            <b>📷 कामाचे फोटो ({work.length}/3)</b>
+            <div className="thumbs">
+              {work.map((w, i) => (
+                <div key={w.key || w.url} className="thumb">
+                  <img src={w.url} alt="" />
+                  <button type="button" onClick={() => dropWork(i)} aria-label="काढा">×</button>
+                </div>
+              ))}
+              {work.length < 3 && (
+                <label className="thumb add">
+                  + फोटो
+                  <input type="file" accept="image/*" multiple hidden onChange={(e) => { addWork(e.target.files); e.target.value = ''; }} />
+                </label>
+              )}
+            </div>
+            <p className="muted small">कामाचे २-३ फोटो टाकल्यास ते कार्डवर दिसतात.</p>
+          </div>
+        </>
+      )}
+
+      {bday && contact?.id && (
+        <div className="card image-row">
+          <div>
+            <b>🎂 {contact.name} यांचा फोटो</b>
+            <div className="small muted">हा फोटो कार्डवर मोठ्या गोलात दिसतो.</div>
+            <label className="btn small">
+              {personUrl ? 'फोटो बदला' : '+ फोटो टाका'}
+              <input type="file" accept="image/*" hidden onChange={(e) => setPersonPhoto(e.target.files[0])} />
+            </label>
+          </div>
+          {personUrl && <img src={personUrl} alt="" />}
+        </div>
+      )}
 
       <div>
-        <b className="small">फोटो निवडा</b>
+        <b className="small">आपला फोटो</b>
         <PhotoPicker photos={photos} value={f.photo} onChange={(photo) => setF({ ...f, photo })} />
       </div>
 

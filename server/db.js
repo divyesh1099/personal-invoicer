@@ -14,6 +14,7 @@ if (!url) {
 export const pool = new pg.Pool({
   connectionString: url,
   max: 8,
+  idleTimeoutMillis: 30000,
   ssl: /sslmode=require/.test(url) ? { rejectUnauthorized: false } : undefined,
 });
 

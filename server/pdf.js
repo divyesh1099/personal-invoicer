@@ -10,7 +10,18 @@ const CANDIDATES = [
 ].filter(Boolean);
 
 let browserPromise = null;
+let lastUsed = 0;
+// Chromium holds ~200 MB. Close it after 2 idle minutes; the next letter starts it again (~2 s).
+setInterval(async () => {
+  if (!browserPromise || Date.now() - lastUsed < 120000) return;
+  const p = browserPromise;
+  browserPromise = null;
+  const b = await p.catch(() => null);
+  await b?.close().catch(() => {});
+}, 30000).unref();
+
 async function browser() {
+  lastUsed = Date.now();
   if (browserPromise) {
     const b = await browserPromise.catch(() => null);
     if (b && b.connected) return b;
@@ -27,7 +38,11 @@ async function browser() {
 
 // Only one render at a time keeps memory small on a little Railway box.
 let chain = Promise.resolve();
-function serial(fn) {
+function serial(fn0) {
+  const fn = async () => {
+    lastUsed = Date.now();
+    try { return await fn0(); } finally { lastUsed = Date.now(); }
+  };
   const run = chain.then(fn, fn);
   chain = run.catch(() => {});
   return run;

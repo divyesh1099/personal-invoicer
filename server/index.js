@@ -186,6 +186,7 @@ function contactRow(r) {
     groups: r.groups, notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at,
     letterCount: r.letter_count ?? undefined, lastSentAt: r.last_sent_at ?? undefined,
     birthday: r.birth_month ? { day: r.birth_day, month: r.birth_month, year: r.birth_year || null } : null,
+    photoUrl: r.photo_key ? `/api/contacts/${r.id}/photo?v=${r.photo_key}` : null,
   };
 }
 

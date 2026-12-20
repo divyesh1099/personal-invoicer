@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, fmtDate, fmtTime, CHANNEL, fmtBirthday } from '../api.js';
 import { greet } from './BirthdaysPage.jsx';
+import { shrinkImage } from '../images.js';
 import ContactForm from '../components/ContactForm.jsx';
 
 export default function ContactPage() {
@@ -33,7 +34,20 @@ export default function ContactPage() {
         <ContactForm contact={c} onSaved={() => { setEditing(false); load(); }} onCancel={() => setEditing(false)} />
       ) : (
         <div className="card">
-          <h1>{c.name}</h1>
+          <div className="contact-head">
+            <label className="avatar big" title="फोटो">
+              {c.photoUrl ? <img src={c.photoUrl} alt="" /> : <span>📷<small>फोटो</small></span>}
+              <input type="file" accept="image/*" hidden onChange={async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const form = new FormData();
+                form.append('file', await shrinkImage(file, 1200));
+                await api(`/contacts/${c.id}/photo`, { method: 'POST', form }).catch((err) => alert(err.message));
+                load();
+              }} />
+            </label>
+            <h1>{c.name}</h1>
+          </div>
           {c.designation && <p>{c.designation}</p>}
           <p>
             {c.phone && <a href={`tel:${c.phone}`}>📞 {c.phone}</a>} {c.email && <a href={`mailto:${c.email}`}>✉️ {c.email}</a>}

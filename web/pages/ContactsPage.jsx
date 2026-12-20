@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, parseContactsText, fmtTime } from '../api.js';
 import ContactForm from '../components/ContactForm.jsx';
+import { parseVcf, canPickContacts } from '../images.js';
 
 export default function ContactsPage() {
   const [q, setQ] = useState('');
@@ -26,18 +27,32 @@ export default function ContactsPage() {
     setMode('');
     load();
   };
+  const sendImport = async (list, label) => {
+    setMsg('आयात होत आहे…');
+    let added = 0, updated = 0, skipped = 0;
+    for (let i = 0; i < list.length; i += 500) {
+      const r = await api('/contacts/import', { method: 'POST', body: { contacts: list.slice(i, i + 500) } });
+      added += r.added; updated += r.updated || 0; skipped += r.skipped;
+    }
+    setMsg(`${label}: ${added} नवीन जोडले${updated ? `, ${updated} जणांचा वाढदिवस भरला` : ''}${skipped ? `, ${skipped} आधीच होते` : ''}.`);
+    setMode('');
+    load();
+  };
   const fromFile = async (file) => {
-    if (file) setPaste(await file.text());
+    if (!file) return;
+    const text = await file.text();
+    if (/\.vcf$/i.test(file.name) || /BEGIN:VCARD/i.test(text.slice(0, 2000))) {
+      const list = parseVcf(text);
+      if (!list.length) return setMsg('या फाईलमध्ये संपर्क सापडले नाहीत.');
+      return sendImport(list, `फोनचे संपर्क (${list.length})`);
+    }
+    setPaste(text);
   };
   const fromPhone = async () => {
     try {
       const list = await navigator.contacts.select(['name', 'tel', 'email'], { multiple: true });
-      const r = await api('/contacts/import', {
-        method: 'POST',
-        body: { contacts: list.map((c) => ({ name: c.name?.[0] || c.tel?.[0], phone: c.tel?.[0] || '', email: c.email?.[0] || '' })) },
-      });
-      setMsg(`${r.added} नवीन जोडले.`);
-      load();
+      if (!list.length) return;
+      await sendImport(list.map((c) => ({ name: c.name?.[0] || c.tel?.[0], phone: c.tel?.[0] || '', email: c.email?.[0] || '' })), 'फोनमधून');
     } catch {
       /* cancelled */
     }
@@ -55,15 +70,32 @@ export default function ContactsPage() {
       )}
 
       <div className="actions">
-        {'contacts' in navigator && <button className="btn small" onClick={fromPhone}>📱 फोनमधून आणा</button>}
+        {canPickContacts() && <button className="btn small" onClick={fromPhone}>📱 फोनमधून निवडा</button>}
+        <button className="btn small" onClick={() => setMode(mode === 'phone' ? '' : 'phone')}>📒 फोनची पूर्ण यादी</button>
         <button className="btn small" onClick={() => setMode(mode === 'import' ? '' : 'import')}>📋 Excel/CSV आयात</button>
         <a className="btn small" href="/api/export/contacts.csv">⬇️ Excel मध्ये घ्या</a>
       </div>
 
+      {mode === 'phone' && (
+        <div className="card">
+          <b>फोनमधील सर्व संपर्क एकदम आणा</b>
+          <ol className="small steps">
+            <li>फोनचे <b>Contacts</b> ॲप उघडा → वरचे ⋮ मेनू → <b>Export</b> (किंवा "Import/Export") → <b>.vcf फाईल</b> तयार करा.</li>
+            <li>iPhone वर: icloud.com/contacts → सर्व निवडा → Export vCard.</li>
+            <li>ती फाईल खाली निवडा. नाव, मोबाईल, ईमेल आणि वाढदिवस (असल्यास) आपोआप येतील. आधी असलेले संपर्क दुप्पट होत नाहीत.</li>
+          </ol>
+          <label className="btn primary">
+            📂 .vcf फाईल निवडा
+            <input type="file" accept=".vcf,text/vcard,text/x-vcard" hidden onChange={(e) => fromFile(e.target.files[0])} />
+          </label>
+          {canPickContacts() && <p className="small muted">किंवा "📱 फोनमधून निवडा" दाबून हवे तेवढे संपर्क निवडा.</p>}
+        </div>
+      )}
+
       {mode === 'import' && (
         <div className="card">
           <p className="small muted">Excel मधून कॉलम कॉपी करून पेस्ट करा, किंवा CSV फाईल निवडा. पहिल्या ओळीत Name, Phone, Email, Group असे शीर्षक असेल तर ते ओळखले जाईल.</p>
-          <input type="file" accept=".csv,.txt" onChange={(e) => fromFile(e.target.files[0])} />
+          <input type="file" accept=".csv,.txt,.vcf" onChange={(e) => fromFile(e.target.files[0])} />
           <textarea rows={6} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'रमेश पाटील, 9876543210, , कार्यकर्ते\nसुनील शिंदे, 9123456780'} />
           <button className="btn primary" onClick={importPaste}>आयात करा</button>
         </div>

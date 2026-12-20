@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, MONTHS } from '../api.js';
 import BirthdayInput, { birthdayBody } from '../components/BirthdayInput.jsx';
 import GreetTabs from '../components/GreetTabs.jsx';
+import { shrinkImage, canPickContacts, pickPhoneContacts } from '../images.js';
 
 const GROUPS = [
   ['आज 🎂', (d) => d === 0],
@@ -40,6 +41,7 @@ export default function BirthdaysPage() {
 
   const Row = ({ b }) => (
     <li className="row">
+      {b.photoUrl ? <img className="avatar" src={b.photoUrl} alt="" /> : <span className="avatar empty">🎂</span>}
       <div className="row-main">
         <Link to={`/contacts/${b.id}`} className="row-title plain">{b.name}</Link>
         <div className="row-sub">
@@ -104,7 +106,22 @@ function AddBirthday({ onDone }) {
   const [picked, setPicked] = useState(null);
   const [bday, setBday] = useState(null);
   const [newC, setNewC] = useState({ name: '', phone: '' });
+  const [photo, setPhoto] = useState(null); // File/Blob of the person's photo
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const fromPhone = async () => {
+    try {
+      const [p] = await pickPhoneContacts({ withPhoto: true });
+      if (!p) return;
+      const digits = p.phone.replace(/\D/g, '').slice(-10);
+      const saved = digits && contacts.find((c) => c.phone.replace(/\D/g, '').endsWith(digits));
+      if (saved) { setPicked(saved); setBday(saved.birthday); } else { setPicked(null); setNewC({ name: p.name, phone: p.phone }); }
+      if (p.icon) setPhoto(p.icon);
+    } catch {
+      /* cancelled */
+    }
+  };
 
   useEffect(() => {
     api('/contacts').then((r) => setContacts(r.contacts));
@@ -114,16 +131,25 @@ function AddBirthday({ onDone }) {
   const save = async () => {
     setError('');
     if (!bday?.day || !bday?.month) return setError('दिवस आणि महिना निवडा');
+    if (!picked && !newC.name.trim()) return setError('व्यक्ती निवडा किंवा नवीन नाव लिहा');
+    setBusy(true);
     try {
+      let cid = picked?.id;
       if (picked) await api(`/contacts/${picked.id}/birthday`, { method: 'PUT', body: birthdayBody(bday) });
       else {
-        if (!newC.name.trim()) return setError('व्यक्ती निवडा किंवा नवीन नाव लिहा');
         const r = await api('/contacts', { method: 'POST', body: { ...newC, ...birthdayBody(bday) } });
-        if (r.existed) await api(`/contacts/${r.contact.id}/birthday`, { method: 'PUT', body: birthdayBody(bday) });
+        cid = r.contact.id;
+        if (r.existed) await api(`/contacts/${cid}/birthday`, { method: 'PUT', body: birthdayBody(bday) });
+      }
+      if (photo && cid) {
+        const form = new FormData();
+        form.append('file', await shrinkImage(photo, 1200));
+        await api(`/contacts/${cid}/photo`, { method: 'POST', form });
       }
       onDone();
     } catch (e) {
       setError(e.message);
+      setBusy(false);
     }
   };
 
@@ -134,6 +160,7 @@ function AddBirthday({ onDone }) {
           <button className="link" onClick={() => setPicked(null)}>बदला</button></div>
       ) : (
         <>
+          {canPickContacts() && <button type="button" className="btn wide" onClick={fromPhone}>📱 फोनमधील संपर्कातून निवडा</button>}
           <input className="search" type="search" placeholder="संपर्क शोधा…" value={q} onChange={(e) => setQ(e.target.value)} />
           {shown.length > 0 && (
             <ul className="pick-list">
@@ -149,8 +176,20 @@ function AddBirthday({ onDone }) {
       )}
       <b className="small">वाढदिवस</b>
       <BirthdayInput value={bday} onChange={setBday} />
+      <div className="image-row">
+        <div>
+          <b className="small">📷 त्यांचा फोटो (कार्डवर दिसेल)</b>
+          <div>
+            <label className="btn small">
+              {photo ? 'फोटो बदला' : '+ फोटो निवडा'}
+              <input type="file" accept="image/*" hidden onChange={(e) => setPhoto(e.target.files[0] || null)} />
+            </label>
+          </div>
+        </div>
+        {photo && <img src={URL.createObjectURL(photo)} alt="" />}
+      </div>
       {error && <div className="error">{error}</div>}
-      <button className="btn primary" onClick={save}>जतन करा</button>
+      <button className="btn primary" onClick={save} disabled={busy}>{busy ? 'थांबा…' : 'जतन करा'}</button>
     </div>
   );
 }

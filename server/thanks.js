@@ -7,6 +7,7 @@ import { q, one, newId } from './db.js';
 import { putFile, getFile, deleteFiles } from './letters.js';
 import { fontCss, fillTemplate, defaultAsset } from './letterhead.js';
 import { htmlToImage } from './pdf.js';
+import { thanksPhotosHtml, birthdayPersonHtml } from './cards.js';
 
 const PHOTO_DIR = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'assets', 'photos');
 export const BUILTIN_PHOTOS = [
@@ -19,7 +20,7 @@ export const BUILTIN_PHOTOS = [
 
 export const DEFAULT_THANKS = {
   heading: 'धन्यवाद!',
-  cardLine: 'आपण दाखवलेल्या विश्वासाबद्दल मनःपूर्वक आभार. सेवेसाठी सदैव तत्पर.',
+  cardLine: 'हे काम करण्यासाठी आपण मला जी संधी दिली, जो विश्वास दाखवला त्याबद्दल आपले मनःपूर्वक आभार.',
   tagline: 'आपला माणूस',
   name: 'केशव बाळू दवंगे',
   title: 'तालुका उपाध्यक्ष, भारतीय जनता पार्टी',
@@ -35,7 +36,7 @@ export const DEFAULT_THANKS = {
   bdayMessage:
     'प्रिय {name},\nवाढदिवसाच्या हार्दिक शुभेच्छा! 🎂🎉\nआपणास उदंड आयुष्य, उत्तम आरोग्य आणि भरभराट लाभो.\n\nआपले शुभेच्छा कार्ड: {link}\n\n- {sender}',
   message:
-    'नमस्कार {name} 🙏\nआपले काम ({work}) पूर्ण झाले आहे. आपण दाखवलेल्या विश्वासाबद्दल मनःपूर्वक धन्यवाद!\n\nआमचे काम कसे वाटले? आपला अभिप्राय इथे कळवा:\n{link}\n\n- {sender}',
+    'नमस्कार {name} 🙏\nआपले काम "{work}" पूर्ण झाले आहे. हे काम करण्यासाठी आपण मला जी संधी दिली, जो विश्वास दाखवला त्याबद्दल आपले मनःपूर्वक आभार!\n\nआमचे काम कसे वाटले? आपला अभिप्राय इथे कळवा:\n{link}\n\n- {sender}',
 };
 
 const esc = (s) =>
@@ -163,16 +164,37 @@ function birthdayHtml(t, s, photo, logo) {
     .replace(/<div class="dear"[^]*?<\/div>/, `<div class="bname" data-fit="200">${esc(t.name)}</div>`);
 }
 
-export async function renderCard(t, settings) {
+/** imgs: { workPhotos: [{mime,data}], person: {mime,data} } — photos of the work, or the birthday person's photo. */
+export async function renderCard(t, settings, imgs = {}) {
   const s = settings || (await getThanksSettings());
   const photo = await photoData(t.photo || (t.kind === 'birthday' ? s.bdayPhoto : s.defaultPhoto), s);
-  return htmlToImage(cardHtml(t, s, photo, await defaultAsset('lotus.png')));
+  const logo = await defaultAsset('lotus.png');
+  let html;
+  if (t.kind === 'birthday' && imgs.person) html = birthdayPersonHtml(t, s, photo, logo, imgs.person);
+  else if (t.kind !== 'birthday' && imgs.workPhotos?.length) html = thanksPhotosHtml(t, s, photo, logo, imgs.workPhotos);
+  else html = cardHtml(t, s, photo, logo);
+  return htmlToImage(html);
+}
+
+async function storedImages(t) {
+  const workPhotos = [];
+  for (const key of t.work_photos || []) {
+    const f = await getFile(key);
+    if (f) workPhotos.push({ mime: f.mime, data: f.data });
+  }
+  let person = null;
+  if (t.kind === 'birthday' && t.contact_id) {
+    const ct = await one('SELECT photo_key FROM contacts WHERE id=$1', [t.contact_id]);
+    const f = ct?.photo_key && (await getFile(ct.photo_key));
+    if (f) person = { mime: f.mime, data: f.data };
+  }
+  return { workPhotos, person };
 }
 
 async function cardFor(t) {
   const f = await getFile(t.card_key);
   if (f) return f.data;
-  const bytes = await renderCard(t);
+  const bytes = await renderCard(t, null, await storedImages(t));
   const key = await putFile('image/jpeg', bytes);
   await q('UPDATE thanks SET card_key=$1 WHERE id=$2', [key, t.id]);
   return bytes;
@@ -184,6 +206,8 @@ function thankRow(t, linkFor, s) {
   const link = linkFor(t.token);
   return {
     id: t.id, contactId: t.contact_id, name: t.name, phone: t.phone, email: t.email, work: t.work, note: t.note,
+    personPhotoUrl: t.contact_photo_key ? `/api/contacts/${t.contact_id}/photo?v=${t.contact_photo_key}` : null,
+    workPhotos: (t.work_photos || []).map((k) => ({ key: k, url: `/api/thanks/${t.id}/photos/${k}` })),
     kind: t.kind || 'thanks', photo: t.photo || (t.kind === 'birthday' ? s.bdayPhoto : s.defaultPhoto), link, createdAt: t.created_at, updatedAt: t.updated_at,
     firstOpenedAt: t.first_opened_at, openCount: t.open_count, rating: t.rating, feedback: t.feedback, feedbackAt: t.feedback_at,
     message: fillTemplate(t.kind === 'birthday' ? s.bdayMessage : s.message, { name: t.name, नाव: t.name, work: t.work || 'आपले काम', link, sender: s.name }).trim(),
@@ -257,8 +281,104 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
   api.post('/thanks/preview', async (c) => {
     const b = await c.req.json().catch(() => ({}));
     const s = { ...(await getThanksSettings()), ...(b.settings || {}) };
-    const bytes = await renderCard({ kind: b.kind === 'birthday' ? 'birthday' : 'thanks', name: str(b.name, 120) || 'नाव', work: str(b.work, 300), photo: b.photo }, s);
+    const toImg = async (x) => {
+      if (!x) return null;
+      if (x.key) {
+        const f = await getFile(String(x.key).slice(0, 60));
+        return f && /^image\//.test(f.mime) ? { mime: f.mime, data: f.data } : null;
+      }
+      const m = String(x.data || '').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+      return m && m[2].length < 4_000_000 ? { mime: m[1], data: Buffer.from(m[2], 'base64') } : null;
+    };
+    const workPhotos = (await Promise.all((b.workPhotos || []).slice(0, 3).map(toImg))).filter(Boolean);
+    let person = await toImg(b.personPhoto);
+    if (!person && b.contactId) {
+      const ct = await one('SELECT photo_key FROM contacts WHERE id=$1', [String(b.contactId)]);
+      person = await toImg(ct?.photo_key ? { key: ct.photo_key } : null);
+    }
+    const bytes = await renderCard({ kind: b.kind === 'birthday' ? 'birthday' : 'thanks', name: str(b.name, 120) || 'नाव', work: str(b.work, 300), photo: b.photo }, s, { workPhotos, person });
     return c.body(bytes, 200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+  });
+
+  // ----- photos of the work (up to 3 per thank-you) -----
+  const IMG = ['image/jpeg', 'image/png', 'image/webp'];
+  async function readImages(c, max) {
+    const body = await c.req.parseBody({ all: true });
+    let files = body.files ?? body.file ?? [];
+    if (!Array.isArray(files)) files = [files];
+    const out = [];
+    for (const f of files.slice(0, max)) {
+      if (typeof f === 'string') continue;
+      const mime = f.type === 'image/jpg' ? 'image/jpeg' : f.type;
+      if (!IMG.includes(mime)) throw bad('फक्त फोटो (JPG/PNG) चालतील');
+      if (f.size > 12 * 1024 * 1024) throw bad('फोटो खूप मोठा आहे (१२ MB पर्यंत)');
+      out.push({ mime, data: Buffer.from(await f.arrayBuffer()) });
+    }
+    return out;
+  }
+
+  api.post('/thanks/:id/photos', bodyLimit({ maxSize: 40 * 1024 * 1024 }), async (c) => {
+    const t = await loadThank(c.req.param('id'));
+    const room = 3 - (t.work_photos || []).length;
+    if (room <= 0) throw bad('जास्तीत जास्त ३ फोटो');
+    const keys = [];
+    for (const img of await readImages(c, room)) keys.push(await putFile(img.mime, img.data));
+    await q(`UPDATE thanks SET work_photos = work_photos || $2::jsonb, card_key=NULL, updated_at=now() WHERE id=$1`, [t.id, JSON.stringify(keys)]);
+    await deleteFiles([t.card_key]);
+    return c.json({ ok: true, added: keys.length });
+  });
+
+  api.delete('/thanks/:id/photos/:key', async (c) => {
+    const t = await loadThank(c.req.param('id'));
+    const key = c.req.param('key');
+    if (!(t.work_photos || []).includes(key)) return c.json({ ok: true });
+    await q(`UPDATE thanks SET work_photos = work_photos - $2, card_key=NULL, updated_at=now() WHERE id=$1`, [t.id, key]);
+    await deleteFiles([key, t.card_key]);
+    return c.json({ ok: true });
+  });
+
+  api.get('/thanks/:id/photos/:key', async (c) => {
+    const t = await loadThank(c.req.param('id'));
+    if (!(t.work_photos || []).includes(c.req.param('key'))) throw bad('Not found', 404);
+    const f = await getFile(c.req.param('key'));
+    return c.body(f.data, 200, { 'Content-Type': f.mime, 'Cache-Control': 'private, max-age=86400' });
+  });
+
+  // ----- a contact's own photo (shown on their birthday card) -----
+  async function dropContactCards(contactId) {
+    const rows = await q(`SELECT id, card_key FROM thanks WHERE contact_id=$1 AND kind='birthday' AND card_key IS NOT NULL`, [contactId]);
+    if (!rows.length) return;
+    await q('UPDATE thanks SET card_key=NULL, updated_at=now() WHERE id = ANY($1)', [rows.map((r) => r.id)]);
+    await deleteFiles(rows.map((r) => r.card_key));
+  }
+
+  api.post('/contacts/:id/photo', bodyLimit({ maxSize: 15 * 1024 * 1024 }), async (c) => {
+    const ct = await one('SELECT * FROM contacts WHERE id=$1 AND deleted_at IS NULL', [c.req.param('id')]);
+    if (!ct) throw bad('Not found', 404);
+    const [img] = await readImages(c, 1);
+    if (!img) throw bad('फोटो निवडा');
+    const key = await putFile(img.mime, img.data);
+    await q('UPDATE contacts SET photo_key=$2, updated_at=now() WHERE id=$1', [ct.id, key]);
+    await deleteFiles([ct.photo_key]);
+    await dropContactCards(ct.id);
+    return c.json({ ok: true, photoUrl: `/api/contacts/${ct.id}/photo?v=${key}` });
+  });
+
+  api.delete('/contacts/:id/photo', async (c) => {
+    const ct = await one('SELECT * FROM contacts WHERE id=$1', [c.req.param('id')]);
+    if (ct?.photo_key) {
+      await q('UPDATE contacts SET photo_key=NULL, updated_at=now() WHERE id=$1', [ct.id]);
+      await deleteFiles([ct.photo_key]);
+      await dropContactCards(ct.id);
+    }
+    return c.json({ ok: true });
+  });
+
+  api.get('/contacts/:id/photo', async (c) => {
+    const ct = await one('SELECT photo_key FROM contacts WHERE id=$1', [c.req.param('id')]);
+    const f = ct?.photo_key && (await getFile(ct.photo_key));
+    if (!f) throw bad('Not found', 404);
+    return c.body(f.data, 200, { 'Content-Type': f.mime, 'Cache-Control': 'private, max-age=86400' });
   });
 
   // ----- thanks records -----
@@ -306,7 +426,8 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
 
   async function loadThank(id) {
     const t = await one(
-      `SELECT t.*, (SELECT json_agg(json_build_object('channel', e.channel, 'at', e.created_at) ORDER BY e.created_at DESC) FROM thank_events e WHERE e.thank_id=t.id) AS sends
+      `SELECT t.*, (SELECT json_agg(json_build_object('channel', e.channel, 'at', e.created_at) ORDER BY e.created_at DESC) FROM thank_events e WHERE e.thank_id=t.id) AS sends,
+         (SELECT photo_key FROM contacts WHERE id=t.contact_id) AS contact_photo_key
        FROM thanks t WHERE t.id=$1 AND t.deleted_at IS NULL`,
       [id],
     );
@@ -367,7 +488,7 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
 
   api.get('/birthdays', async (c) => {
     const t = istToday();
-    const rows = await q(`SELECT ct.id, ct.name, ct.phone, ct.designation, ct.groups, ct.birth_day, ct.birth_month, ct.birth_year,
+    const rows = await q(`SELECT ct.id, ct.name, ct.phone, ct.designation, ct.groups, ct.birth_day, ct.birth_month, ct.birth_year, ct.photo_key,
         (SELECT json_build_object('id', g.id, 'sent', EXISTS (SELECT 1 FROM thank_events e WHERE e.thank_id=g.id))
          FROM thanks g WHERE g.contact_id=ct.id AND g.kind='birthday' AND g.deleted_at IS NULL
            AND extract(year FROM g.created_at AT TIME ZONE 'Asia/Kolkata') = $1 ORDER BY g.created_at DESC LIMIT 1) AS greeting
@@ -375,6 +496,7 @@ export function registerThanks({ app, api, bad, str, contactInput, origin, requi
     const list = rows
       .map((r) => ({
         id: r.id, name: r.name, phone: r.phone, designation: r.designation, groups: r.groups,
+        photoUrl: r.photo_key ? `/api/contacts/${r.id}/photo?v=${r.photo_key}` : null,
         day: r.birth_day, month: r.birth_month, year: r.birth_year,
         // Age they turn on the coming (or today's) birthday.
         age: r.birth_year ? (r.birth_month < t.m || (r.birth_month === t.m && r.birth_day < t.d) ? t.y + 1 : t.y) - r.birth_year : null,

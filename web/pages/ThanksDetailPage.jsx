@@ -77,6 +77,9 @@ export default function ThanksDetailPage() {
       <h1>{t.name}</h1>
       <p className="muted">{t.phone || 'मोबाईल नाही'}{bday ? ' · 🎂 वाढदिवस शुभेच्छा' : ` · ${t.work}`}</p>
 
+      {bday && !t.personPhotoUrl && (
+        <Link to={`/thanks/${id}/edit`} className="banner">📷 {t.name} यांचा फोटो टाका, म्हणजे तो कार्डवर मोठा दिसेल →</Link>
+      )}
       <div className="card-preview"><img src={cardUrl} alt="धन्यवाद कार्ड" /></div>
 
       <div className="send-big">
